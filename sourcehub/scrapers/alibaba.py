@@ -45,6 +45,12 @@ class AlibabaAdapter(SiteAdapter):
 
             cards = self._cards(body)
             if not cards:
+                # The captcha page is an HTTP 200 whose markers sit ~80KB in, past
+                # the part of the body the fetcher scans for them.
+                if "_____tmd_____/verify" in body:
+                    log.warning("[alibaba] page %s is a captcha page", page)
+                    self.report_problem("blocked", "captcha page served")
+                    return
                 log.info("[alibaba] no cards on page %s for %r", page, keyword)
                 return
             for card in cards:

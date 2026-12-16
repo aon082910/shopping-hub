@@ -37,14 +37,24 @@ secret fails in seconds instead of after a ten minute image build.
 
 ## On the health check
 
-`selftest` cannot tell a blocked request from rewritten markup -- both come back as
-zero listings. `.github/scripts/ci_health.py` uses the failure *pattern* instead:
-these are unrelated companies, so several breaking at once is much more likely to be
-our IP than all of them changing on the same day. It only opens an issue when a
-minority fail while the rest succeed from the same address.
+`selftest` gives every adapter one result, and `.github/scripts/ci_health.py` turns
+them into a verdict:
+
+| Result | Meaning | Opens an issue |
+|---|---|---|
+| `ok` | Listings parsed | no |
+| `FAIL`, `ERROR` | The page loaded but nothing parsed, or the adapter crashed | yes |
+| `BLOCKED` | The site refused the runner (403, captcha, error page) | no |
+| `LOGIN` | The site wants a signed-in session | no |
+| `NETWORK` | The site did not answer | no |
+| `SKIP` | Disabled in `config.yaml`, or its API key is not set | no |
+
+Issues use the `adapter-health` label, which the workflow creates if it is missing.
+While one is open, later runs comment on it. If `selftest` itself crashes, the run
+fails without opening an issue.
 
 GitHub's runners are datacenter IPs and get blocked routinely, so a scheduled run
-will often report "network". For results you can trust, run it on a self-hosted
+will often list several sites as `BLOCKED`. For results you can trust, run it on a self-hosted
 runner from a residential connection -- the Unraid box itself works well:
 
 Actions -> adapter health -> Run workflow -> set **runner** to your runner's label.

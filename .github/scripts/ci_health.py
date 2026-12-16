@@ -1,74 +1,98 @@
-"""Triage a selftest run into 'a site changed' vs 'our IP is blocked'.
+"""Turn a selftest run into a verdict for the weekly health workflow.
 
-selftest cannot tell those apart -- a blocked request and a rewritten page both
-produce '0 listings parsed'. But the *pattern* across adapters is informative:
-these are independent companies with independent markup, so several breaking on
-the same day is far more likely to be us than them.
+`selftest` says why each adapter returned nothing. This groups those results so that
+only adapters whose own code looks wrong raise an alert; a site that blocks the
+runner, wants a login or has no API key is listed but never opens an issue.
 
-Exit 0 = healthy or inconclusive, 1 = at least one adapter looks genuinely broken.
+Verdicts: healthy, broken (at least one FAIL or ERROR) and crashed (selftest did not
+finish, so nothing is known). Exit 0 = healthy, 1 = broken or crashed.
 """
 from __future__ import annotations
-import re, subprocess, sys, os
 
-SITES = sys.argv[1] if len(sys.argv) > 1 else ""
-cmd = [sys.executable, "-m", "sourcehub.cli", "selftest"]
-if SITES:
-    cmd += ["--site", SITES]
+import os
+import re
+import subprocess
+import sys
 
-proc = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
-out = (proc.stdout or "") + (proc.stderr or "")
-print(out)
+LINE = re.compile(r"  ([\w-]+)\s+(ok|SKIP|BLOCKED|LOGIN|NETWORK|FAIL|ERROR)\b\s*(.*)")
+FOOTER = re.compile(r"^\d+/\d+ adapters returned data\.", re.M)
 
-ok, bad = [], []
-for line in out.splitlines():
-    m = re.match(r"\s+(\S+)\s+(ok|FAIL|ERROR)\b", line)
-    if m:
-        (ok if m.group(2) == "ok" else bad).append(m.group(1))
-
-total = len(ok) + len(bad)
-if not total:
-    print("::warning::selftest produced no adapter lines; treating as inconclusive")
-    sys.exit(0)
-
-ratio = len(bad) / total
-verdict = "healthy"
-if bad:
-    verdict = "network" if ratio >= 0.75 else "broken"
-
-summary = [
-    "## Adapter health",
-    "",
-    f"- healthy: **{len(ok)}** ({', '.join(ok) or 'none'})",
-    f"- failing: **{len(bad)}** ({', '.join(bad) or 'none'})",
-    "",
+GROUPS = [
+    ("Working", ("ok",)),
+    ("Broken: our adapter needs a fix", ("FAIL", "ERROR")),
+    ("Blocked: the site refused this runner", ("BLOCKED",)),
+    ("Needs a login", ("LOGIN",)),
+    ("Not reachable", ("NETWORK",)),
+    ("Skipped: disabled or no API key", ("SKIP",)),
 ]
-if verdict == "network":
-    summary += [
-        f"{len(bad)} of {total} adapters failed. These are unrelated companies, so a "
-        "simultaneous break is far more likely to be **this runner's IP being blocked** "
-        "than every site changing at once. No issue opened.",
-        "",
-        "Datacenter IPs get blocked routinely. For a trustworthy result, run this "
-        "workflow on a self-hosted runner from a residential connection.",
-    ]
-elif verdict == "broken":
-    summary += [
-        f"{len(bad)} of {total} adapters failed while the rest worked from the same IP, "
-        "so this looks like **site markup actually changed** rather than a block.",
-        "",
-        "Reproduce with: `python -m sourcehub.cli selftest --site " + ",".join(bad) + "`",
-    ]
-else:
-    summary += ["All adapters parsed listings."]
 
-text = "\n".join(summary)
-print(text)
-if os.environ.get("GITHUB_STEP_SUMMARY"):
-    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
-        fh.write(text + "\n")
-if os.environ.get("GITHUB_OUTPUT"):
-    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
-        fh.write(f"verdict={verdict}\n")
-        fh.write(f"failing={','.join(bad)}\n")
 
-sys.exit(1 if verdict == "broken" else 0)
+def parse(output: str) -> dict[str, tuple[str, str]]:
+    """{site: (status, detail)} from selftest's output."""
+    results = {}
+    # Everything after the footer is selftest explaining its own status words.
+    for line in FOOTER.split(output)[0].splitlines():
+        m = LINE.match(line)
+        if m:
+            results[m.group(1)] = (m.group(2), m.group(3).strip())
+    return results
+
+
+def triage(output: str) -> tuple[str, list[str], str]:
+    """(verdict, broken sites, markdown summary)."""
+    results = parse(output)
+    broken = [k for k, (status, _) in results.items() if status in ("FAIL", "ERROR")]
+    # The footer is printed last. Without it selftest died part way, and reading that
+    # as "nothing failed" is how an import error once passed as a healthy week.
+    if not results or not FOOTER.search(output):
+        tail = "\n".join(output.strip().splitlines()[-15:])
+        return "crashed", broken, (
+            "## Adapter health\n\n**selftest did not finish**, so this run says nothing "
+            f"about the adapters. Last output:\n\n```\n{tail}\n```"
+        )
+
+    lines = ["## Adapter health", ""]
+    for title, statuses in GROUPS:
+        sites = [(k, d) for k, (s, d) in results.items() if s in statuses]
+        if not sites:
+            continue
+        if title == "Working":
+            lines.append(f"- **{title}** ({len(sites)}): " + ", ".join(k for k, _ in sites))
+        else:
+            lines.append(f"- **{title}** ({len(sites)})")
+            lines += [f"  - {k}: {d}" for k, d in sites]
+    if broken:
+        lines += ["", "Reproduce with: `python -m sourcehub.cli selftest --site "
+                  + ",".join(broken) + "`"]
+    return ("broken" if broken else "healthy"), broken, "\n".join(lines)
+
+
+def main(argv: list[str]) -> int:
+    cmd = [sys.executable, "-m", "sourcehub.cli", "selftest"]
+    if len(argv) > 1 and argv[1]:
+        cmd += ["--site", argv[1]]
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=1800, env=env)
+        output = (proc.stdout or "") + (proc.stderr or "")
+    except subprocess.TimeoutExpired as e:
+        partial = e.stdout or b""
+        if isinstance(partial, bytes):
+            partial = partial.decode("utf-8", "replace")
+        output = partial + "\nselftest timed out after 30 minutes"
+    print(output)
+
+    verdict, broken, text = triage(output)
+    print(text)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+            fh.write(text + "\n")
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+            fh.write(f"verdict={verdict}\nfailing={','.join(broken)}\n")
+    return 0 if verdict == "healthy" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

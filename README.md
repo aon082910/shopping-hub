@@ -32,7 +32,7 @@ Open `http://127.0.0.1:8000`. There's a `docker-compose.yml` in the repo too.
 | `SOURCEHUB_ADMIN_TOKEN` | none | Admin access |
 | `SOURCEHUB_PROXY` | none | Optional residential proxy for heavy crawling |
 
-Use the `slim` tag if you don't want the bundled browser (about 0.3 GB instead of 1.2 GB). It skips eBay, Banggood, 1688, Taobao and Tmall.
+Use the `slim` tag if you don't want the bundled browser (about 0.3 GB instead of 1.2 GB). It skips eBay, 1688, Taobao and Tmall.
 
 ## Read before crawling
 

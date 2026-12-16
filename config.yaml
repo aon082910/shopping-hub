@@ -78,6 +78,7 @@ sites:
     # 1688 data yet -- confirm with a real crawl before trusting it.
     driver: provider
     provider_preset: usfans
+    selftest_keyword: phone case    # usfans returns nothing for any "usb" search
     delay_seconds: 6.0
     concurrency: 1
     needs_agent: true      # cannot ship internationally without a forwarding agent
@@ -91,6 +92,7 @@ sites:
     # instead, so both halves go through the provider here.
     driver: provider
     provider_preset: usfans
+    selftest_keyword: phone case
     delay_seconds: 6.0
     concurrency: 1
     needs_agent: true
@@ -99,6 +101,7 @@ sites:
     enabled: true
     driver: provider
     provider_preset: usfans
+    selftest_keyword: phone case
     delay_seconds: 6.0
     concurrency: 1
     needs_agent: true
@@ -200,7 +203,12 @@ sites:
 
   banggood:
     enabled: true
-    render: browser      # cards render server-side but prices arrive by XHR
+    # Since 2026-12-16 Banggood refuses headless Chromium on every page
+    # (ERR_HTTP2_PROTOCOL_ERROR) and often refuses an imitation Chrome, but serves a
+    # client that says what it is. Search cards carry no price that way, so prices
+    # come from each product page's JSON-LD.
+    render: http
+    plain_client: true
     delay_seconds: 2.5
     concurrency: 2
 
@@ -221,7 +229,8 @@ sites:
     concurrency: 1
 
   greetbuy:
-    # Confirmed live 2026-09-07: fully anonymous, no login, no session --
+    # Returns nothing since 2026-12-16 at the latest: the search API that was
+    # anonymous on 2026-09-07 now answers "needLogin" for every keyword --
     # see scrapers/greetbuy.py. 1688-only for now (no confirmed way to
     # switch its own "Taobao" search tab to a different channel).
     enabled: true
@@ -232,6 +241,7 @@ sites:
     # Confirmed live 2026-09-07: its own independent catalog (not a
     # forwarding agent), fully anonymous search -- see scrapers/liuhuamall.py.
     enabled: true
+    selftest_keyword: dress    # a clothing market; "usb hub" legitimately finds nothing
     delay_seconds: 2.5
     concurrency: 2
 

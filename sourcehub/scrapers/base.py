@@ -143,6 +143,18 @@ class SiteAdapter(ABC):
         self.site_cfg = self.config.site(self.key)
         self._fetcher: Optional[Fetcher] = None
         self._browser: Any = None
+        self.problem: Optional[tuple[str, str]] = None
+
+    # -- diagnostics --------------------------------------------------------
+
+    def report_problem(self, kind: str, detail: str) -> None:
+        """Record why a search yielded nothing, when the adapter knows.
+
+        ``kind`` is "blocked", "login" or "not_configured". A search that returns
+        nothing looks the same from outside whatever the cause, so `selftest` reads
+        this to tell "the site refused us" from "our parser no longer fits".
+        """
+        self.problem = (kind, detail)
 
     # -- plumbing -----------------------------------------------------------
 
@@ -154,6 +166,7 @@ class SiteAdapter(ABC):
                 timeout=float(self.site_cfg.get("request_timeout", 45)),
                 retries=int(self.site_cfg.get("retries", 3)),
                 headers=self.extra_headers(),
+                plain=bool(self.site_cfg.get("plain_client", False)),
             )
         return self._fetcher
 
@@ -344,20 +357,66 @@ class SiteAdapter(ABC):
 
         for script in tree.css('script[type="application/ld+json"]'):
             try:
-                walk(_json.loads(script.text()))
+                # raw_decode, not loads: Banggood ends the block with a stray ";",
+                # which loads() rejects along with the valid JSON before it.
+                node, _ = _json.JSONDecoder().raw_decode(script.text().lstrip())
+                walk(node)
             except Exception:
                 continue
         return out
 
     @classmethod
     def json_ld_product(cls, tree) -> Optional[dict]:
-        """The Product node, if the page publishes one."""
+        """The Product node, if the page publishes one.
+
+        Falls back to a ProductGroup (one listing, several variants), which keeps
+        its prices on the variants rather than on the group itself.
+        """
+        group = None
         for node in cls.json_ld_nodes(tree):
             t = node.get("@type")
-            types = t if isinstance(t, list) else [t]
-            if any(str(x).lower() in ("product", "individualproduct") for x in types):
+            types = [str(x).lower() for x in (t if isinstance(t, list) else [t])]
+            if any(x in ("product", "individualproduct") for x in types):
                 return node
-        return None
+            if group is None and "productgroup" in types:
+                group = node
+        return cls._flatten_product_group(group) if group else None
+
+    @staticmethod
+    def _flatten_product_group(group: dict) -> dict:
+        """A ProductGroup as a plain Product, priced across its variants."""
+        variants = group.get("hasVariant") or []
+        prices: list[float] = []
+        currency = None
+        availability: list[str] = []
+        for variant in variants if isinstance(variants, list) else [variants]:
+            offers = variant.get("offers") if isinstance(variant, dict) else None
+            for o in offers if isinstance(offers, list) else [offers]:
+                if not isinstance(o, dict):
+                    continue
+                if o.get("availability"):
+                    availability.append(str(o["availability"]))
+                try:
+                    price = float(o.get("price") or o.get("lowPrice") or 0)
+                except (TypeError, ValueError):
+                    continue
+                ccy = o.get("priceCurrency")
+                # A range across two currencies would be meaningless.
+                if price > 0 and (not prices or ccy == currency):
+                    prices.append(price)
+                    currency = ccy
+        if group.get("offers") or not (prices or availability):
+            return group
+        merged: dict = {}
+        if prices:
+            merged = {"lowPrice": min(prices), "highPrice": max(prices),
+                      "priceCurrency": currency}
+        if availability:
+            # In stock when any variant is.
+            merged["availability"] = next(
+                (a for a in availability if "outofstock" not in a.lower()), availability[0]
+            )
+        return {**group, "offers": merged}
 
     def apply_json_ld(self, offer: "RawOffer", tree) -> bool:
         """Fill an offer from schema.org markup. Returns True if anything was found.

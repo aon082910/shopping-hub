@@ -229,6 +229,7 @@ class OctopartAdapter(SiteAdapter):
             return self._token
         s = get_settings()
         if not (s.octopart_client_id and s.octopart_client_secret):
+            self.report_problem("not_configured", "OCTOPART_CLIENT_ID/SECRET not set")
             return None
         try:
             payload = self.fetcher.post(

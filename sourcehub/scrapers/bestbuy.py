@@ -62,6 +62,7 @@ class BestBuyAdapter(SiteAdapter):
     def search(self, keyword: str, max_pages: int | None = None) -> Iterator[RawOffer]:
         api_key = get_settings().bestbuy_api_key
         if not api_key:
+            self.report_problem("not_configured", "BESTBUY_API_KEY not set")
             log.info("[bestbuy] BESTBUY_API_KEY not configured, skipping. "
                      "Free key: https://developer.bestbuy.com")
             return

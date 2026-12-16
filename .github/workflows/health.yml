@@ -43,18 +43,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           FAILING: ${{ steps.check.outputs.failing }}
         run: |
-          title="Adapters failing: $FAILING"
-          # Reuse the open issue if one already exists, so a long outage does not
-          # produce one issue per week.
-          existing=$(gh issue list --state open --label adapter-health --json number,title \
-            --jq ".[] | select(.title == \"$title\") | .number" | head -1)
+          # `gh issue create` fails outright when the label does not exist.
+          # --force makes this safe to repeat.
+          gh label create adapter-health --force --color D93F0B \
+            --description "Weekly check found an adapter that no longer parses its site"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          # One open issue at a time, whichever adapters are failing, so a long
+          # outage does not produce one issue per week.
+          existing=$(gh issue list --state open --label adapter-health --json number --jq '.[0].number // empty')
           if [ -n "$existing" ]; then
-            gh issue comment "$existing" --body "Still failing as of $(date -u +%Y-%m-%d). See run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            gh issue comment "$existing" --body "$(date -u +%Y-%m-%d): failing adapters are $FAILING. Run: $run_url"
           else
-            gh issue create --title "$title" --label adapter-health \
-              --body "$(printf 'Weekly health check found these adapters returning zero listings while others succeeded from the same IP, which points at changed site markup rather than an IP block.\n\nFailing: %s\n\nReproduce:\n\n    python -m sourcehub.cli selftest --site %s\n\nRun: %s/%s/actions/runs/%s\n' "$FAILING" "$FAILING" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")"
+            gh issue create --title "Adapter health: adapters need a fix" --label adapter-health \
+              --body "$(printf 'The weekly health check reached these sites but their adapters returned nothing or crashed. Sites that block the runner or need a login are not counted.\n\nFailing: %s\n\nReproduce:\n\n    python -m sourcehub.cli selftest --site %s\n\nRun: %s\n' "$FAILING" "$FAILING" "$run_url")"
           fi
 
-      - name: Fail the run if adapters are broken
-        if: steps.check.outputs.verdict == 'broken'
-        run: exit 1
+      # Not `== 'broken'`: a check that crashed must not look like a healthy week.
+      - name: Fail the run unless the check came back healthy
+        if: always() && steps.check.outputs.verdict != 'healthy'
+        run: |
+          echo "::error::adapter health verdict: ${VERDICT:-none, the check did not run}"
+          exit 1
+        env:
+          VERDICT: ${{ steps.check.outputs.verdict }}

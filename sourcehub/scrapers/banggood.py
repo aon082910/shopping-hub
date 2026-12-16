@@ -1,9 +1,9 @@
 """Banggood and GearBest.
 
 Both are conventional retail storefronts on the same lineage of template, so one
-implementation with a subclass covers them. Banggood exposes clean JSON-LD
-(``schema.org/Product``) on product pages -- when a site gives you structured data,
-use it; it survives redesigns that break every CSS selector.
+implementation with a subclass covers them. Banggood exposes JSON-LD
+(``schema.org/ProductGroup`` since 2026) on product pages -- when a site gives you
+structured data, use it; it survives redesigns that break every CSS selector.
 
 GearBest note: you pointed at ``gearbest.ma``, the Morocco storefront, which prices
 in MAD. FX conversion handles that, but be aware its catalog is far smaller than
@@ -16,7 +16,7 @@ import json
 import logging
 import re
 from typing import Any, Iterator, Optional
-from urllib.parse import quote_plus
+from urllib.parse import quote
 
 from selectolax.parser import HTMLParser
 
@@ -43,7 +43,7 @@ class _RetailStoreAdapter(SiteAdapter):
 
     def search(self, keyword: str, max_pages: int | None = None) -> Iterator[RawOffer]:
         for page in range(1, (max_pages or self.max_pages) + 1):
-            url = self.search_template.format(kw=quote_plus(keyword), page=page)
+            url = self.search_page_url(keyword, page)
             try:
                 body = self.fetch_html(url)
             except Exception as e:
@@ -144,7 +144,12 @@ class _RetailStoreAdapter(SiteAdapter):
         ship = tree.css_first("[class*='shipping'], #shipping, .delivery-info")
         if ship:
             txt = clean(ship.text(separator=" "))[:512]
-            offer.shipping_note = txt
+            # Over plain HTTP Banggood's block is an unfilled template, "CAN NOT ship
+            # to Shipping: US$00.00 to via". Reading it would record a shipping cost
+            # of zero for every product.
+            if "US$00.00" in txt:
+                txt = ""
+            offer.shipping_note = txt or offer.shipping_note
             if "free shipping" in txt.lower():
                 offer.shipping_free = True
             else:
@@ -172,7 +177,15 @@ class BanggoodAdapter(_RetailStoreAdapter):
     name = "Banggood"
     base_url = "https://www.banggood.com"
     home_currency = "USD"
-    search_template = "https://www.banggood.com/search/{kw}/{page}.html?from=nav"
+
+    def search_page_url(self, keyword: str, page: int = 1) -> str:
+        # Confirmed live 2026-12-16. Words are joined with "-"; the old
+        # /search/{kw}/{page}.html form now redirects to a search for the literal
+        # text "usb+hub 1". Pages past the first use the site's own pager links.
+        slug = quote(re.sub(r"[\s/%]+", "-", keyword.strip()))
+        if page <= 1:
+            return f"{self.base_url}/search/{slug}.html"
+        return f"{self.base_url}/search/{slug}/0-0-0-1-1-60-0-price-0-0_p-{page}.html"
 
 
 class GearBestAdapter(_RetailStoreAdapter):

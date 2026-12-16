@@ -244,36 +244,37 @@ def cmd_selftest(args) -> int:
 
     Selectors on these sites change without notice. Run this before blaming the
     pipeline: it tells you whether the adapter is still seeing listings at all.
+
+    Exits 1 only for FAIL and ERROR, the results that point at our code. A site that
+    refuses us, wants a login or has no API key is reported but is not a failure.
     """
     from .fixtures import capture
     from .scrapers.registry import ADAPTERS, get_adapter
+    from .selftest import BROKEN, probe
 
-    keys = _csv(args.site) or list(ADAPTERS)
-    keyword = args.keyword or "usb hub"
-    failures = 0
+    requested = _csv(args.site)
+    keys = requested or list(ADAPTERS)
+    counts: dict[str, int] = {}
 
-    print(f"Self-test with keyword {keyword!r}\n" + "-" * 72)
+    print("Self-test" + (f" with keyword {args.keyword!r}" if args.keyword else "")
+          + "\n" + "-" * 72)
     for key in keys:
         adapter = get_adapter(key)
         try:
-            offers = []
-            for offer in adapter.search(keyword, max_pages=1):
-                offers.append(offer)
-                if len(offers) >= 5:
-                    break
-
+            # A disabled site is only worth a request when asked for by name.
+            if not requested and not adapter.site_cfg.get("enabled", True):
+                status, detail, offers = "SKIP", "disabled in config.yaml", []
+            else:
+                keyword = args.keyword or adapter.site_cfg.get("selftest_keyword") or "usb hub"
+                status, detail, offers = probe(adapter, keyword)
+            counts[status] = counts.get(status, 0) + 1
+            print(f"  {key:<15} {status:<8}{detail}")
             if not offers:
-                print(f"  {key:<15} FAIL   0 listings parsed")
-                failures += 1
                 continue
 
-            priced = sum(1 for o in offers if o.price_min is not None)
-            imaged = sum(1 for o in offers if o.image_urls)
-            print(f"  {key:<15} ok     {len(offers)} listings, "
-                  f"{priced} priced, {imaged} with images")
-            print(f"  {'':<15}        e.g. {offers[0].title[:58]!r}")
+            print(f"  {'':<15}         e.g. {offers[0].title[:58]!r}")
             if offers[0].price_min is not None:
-                print(f"  {'':<15}        {offers[0].currency} {offers[0].price_min} "
+                print(f"  {'':<15}         {offers[0].currency} {offers[0].price_min} "
                       f"MOQ {offers[0].moq}")
 
             if args.save_fixture:
@@ -289,21 +290,21 @@ def cmd_selftest(args) -> int:
                           + f", {manifest['offers_parsed']} offers re-parsed")
                 except Exception as e:
                     print(f"  {'':<15}        fixture capture FAILED: {e}")
-                    failures += 1
-        except Exception as e:
-            print(f"  {key:<15} ERROR  {type(e).__name__}: {e}")
-            failures += 1
+                    counts["FAIL"] = counts.get("FAIL", 0) + 1
         finally:
             adapter.close()
 
     print("-" * 72)
-    print(f"{len(keys) - failures}/{len(keys)} adapters returned data.")
-    if failures:
-        print("\nFailures are usually one of:\n"
-              "  * anti-bot block      -> set SOURCEHUB_PROXY, or install curl_cffi\n"
-              "  * login required      -> python -m sourcehub.cli browser-login --site <key>\n"
-              "  * markup changed      -> update the selectors in sourcehub/scrapers/<site>.py")
-    return 1 if failures else 0
+    print(f"{counts.get('ok', 0)}/{len(keys)} adapters returned data.")
+    if any(status != "ok" for status in counts):
+        print("\nWhat the other results mean:\n"
+              "  * SKIP     disabled in config.yaml, or its API key is not set\n"
+              "  * BLOCKED  the site refused us  -> use its API, or another connection\n"
+              "  * LOGIN    python -m sourcehub.cli browser-login --site <key>\n"
+              "  * NETWORK  the site could not be reached\n"
+              "  * FAIL     page loaded, nothing parsed -> check sourcehub/scrapers/<site>.py\n"
+              "  * ERROR    the adapter crashed")
+    return 1 if any(counts.get(status) for status in BROKEN) else 0
 
 
 def cmd_image_search(args) -> int:

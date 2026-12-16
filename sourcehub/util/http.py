@@ -149,6 +149,7 @@ class Fetcher:
         headers: dict[str, str] | None = None,
         proxy: str | None = None,
         impersonate: str | None = None,
+        plain: bool = False,
     ):
         s = get_settings()
         self.delay = delay
@@ -156,7 +157,14 @@ class Fetcher:
         self.retries = retries
         self.proxy = proxy if proxy is not None else PROXIES.next()
         self.impersonate = impersonate or random.choice(IMPERSONATE_PROFILES)
-        self.headers = {**DEFAULT_HEADERS, "User-Agent": s.sourcehub_user_agent}
+        # A plain client says what it is and never changes its fingerprint. Some sites
+        # serve that and refuse an imitation browser.
+        self.plain = plain
+        self._use_curl = HAS_CURL_CFFI and not plain
+        self.headers = (
+            {"User-Agent": "sourcehub"} if plain
+            else {**DEFAULT_HEADERS, "User-Agent": s.sourcehub_user_agent}
+        )
         if headers:
             self.headers.update(headers)
         self._session: Any = None
@@ -166,7 +174,7 @@ class Fetcher:
     def _ensure_session(self) -> Any:
         if self._session is not None:
             return self._session
-        if HAS_CURL_CFFI:
+        if self._use_curl:
             self._session = curl_requests.Session(
                 impersonate=self.impersonate,
                 proxies={"http": self.proxy, "https": self.proxy} if self.proxy else None,
@@ -174,7 +182,7 @@ class Fetcher:
             )
         else:
             self._session = httpx.Client(
-                http2=True,
+                http2=not self.plain,
                 follow_redirects=True,
                 timeout=self.timeout,
                 proxy=self.proxy,
@@ -261,7 +269,7 @@ class Fetcher:
                 if json_body is not None:
                     kwargs["json"] = json_body
 
-                if HAS_CURL_CFFI:
+                if self._use_curl:
                     resp = sess.request(method, url, allow_redirects=True, **kwargs)
                     text_body, raw, status = resp.text, resp.content, resp.status_code
                     final_url = str(resp.url)
@@ -293,6 +301,8 @@ class Fetcher:
                 last_exc = e
                 log.warning("blocked: %s (%s)", url, e)
                 self.close()
+                if self.plain:
+                    raise
                 self.impersonate = random.choice(IMPERSONATE_PROFILES)
                 # A block is about the IP as often as the fingerprint, so rotate
                 # both when more than one proxy is available.
@@ -309,7 +319,9 @@ class Fetcher:
                 if attempt < self.retries:
                     time.sleep(min(30.0, self.delay * (2 ** attempt) + random.random()))
 
-        raise FetchError(f"giving up on {url}: {last_exc}", None, url)
+        raise FetchError(
+            f"giving up on {url}: {last_exc}", getattr(last_exc, "status", None), url
+        )
 
     def download(self, url: str, referer: str | None = None) -> bytes:
         hdrs = {"Accept": "image/avif,image/webp,image/*,*/*;q=0.8",

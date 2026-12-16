@@ -197,6 +197,12 @@ class EbayAdapter(SiteAdapter):
                 "[class*='s-item__wrapper']",
             ])
             if not cards:
+                title = self.text_of(tree, "title") or ""
+                if title.lower().startswith("error page"):
+                    log.warning("[ebay] page %s refused by eBay. Set EBAY_CLIENT_ID/SECRET "
+                                "to use the Browse API instead.", page)
+                    self.report_problem("blocked", "error page served; needs Browse API keys")
+                    return
                 log.info("[ebay] no cards on page %s for %r", page, keyword)
                 return
             for card in cards:

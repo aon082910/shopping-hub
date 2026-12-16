@@ -118,8 +118,15 @@ class TemuAdapter(SiteAdapter):
             )
             return
 
-        items = (raw.get("store") or {}).get("goodsList") or []
+        store = raw.get("store") or {}
+        items = store.get("goodsList") or []
         if not items:
+            # Only the sign-in page Temu redirects to carries a loginScene.
+            if "loginScene" in store:
+                log.warning("[temu] redirected to the sign-in page; run "
+                            "`browser-login --site temu`")
+                self.report_problem("login", "redirected to the sign-in page")
+                return
             log.info("[temu] no items for %r", keyword)
             return
 

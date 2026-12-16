@@ -1,4 +1,9 @@
-"""Greetbuy -- 1688 forwarding agent with a fully anonymous keyword search.
+"""Greetbuy -- 1688 forwarding agent, written against an anonymous keyword search.
+
+2026-12-16: the endpoint below still answers but now refuses anonymous callers for
+every keyword (``status: -1, msg: Limited, data.status: needLogin``), so this
+adapter returns nothing until it is given a login. The rest of this note describes
+how it behaved when it was written.
 
 Confirmed live (2026-09-07): ``POST /gateway/alibabaSDK/global/goods_list.php``
 returns real 1688 listings with no login, no session, no cookies at all -- a
@@ -64,6 +69,12 @@ class GreetbuyAdapter(SiteAdapter):
                 return
 
             if str(payload.get("status")) != "200":
+                data = payload.get("data")
+                if isinstance(data, dict) and data.get("status") == "needLogin":
+                    log.warning("[greetbuy] the search API now requires a login (%s)",
+                                str(payload.get("msg"))[:120])
+                    self.report_problem("login", "search API requires a login")
+                    return
                 log.error("[greetbuy] API rejected the request (status=%s): %s. The endpoint "
                           "has most likely moved; check SEARCH_API in scrapers/greetbuy.py.",
                           payload.get("status"), str(payload.get("msg"))[:120])
