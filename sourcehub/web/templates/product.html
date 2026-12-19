@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ product.title }} - Shopping Hub{% endblock %}
+{% block title %}{{ product.title }} — Shopping Hub{% endblock %}
 
 {% macro money(v) -%}
   {% if v %}${{ '%.2f'|format(v) }}{% else %}<span class="dash">&mdash;</span>{% endif %}

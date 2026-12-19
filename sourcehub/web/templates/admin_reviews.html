@@ -1,27 +1,45 @@
 {% extends "base.html" %}
-{% block title %}Match review queue — Admin — Shopping Hub{% endblock %}
+{% block title %}Match review — Admin — Shopping Hub{% endblock %}
+
+{% macro signal(k, v) -%}
+  {%- set names = {'image': 'image', 'title': 'title', 'specs': 'specs', 'spec_overlap': 'shared specs',
+                   'code_match': 'same part number', 'base': 'base score'} -%}
+  {%- if v is sameas true %}{{ names.get(k, k) }}: yes
+  {%- elif v is sameas false %}{{ names.get(k, k) }}: no
+  {%- elif v is number %}{{ names.get(k, k) }} {{ '%.2f'|format(v) if v is float else v }}
+  {%- else %}{{ names.get(k, k) }}: {{ v }}{% endif -%}
+{%- endmacro %}
 
 {% block content %}
-<h1><a href="/admin" class="muted" style="text-decoration:none">Admin</a> / Match review queue</h1>
+<nav class="crumbs"><a href="/admin">Admin</a><span>/</span>Match review</nav>
 
-<section>
-  <h2 class="section-head">Match review queue
-    <small>borderline merges the matcher declined to decide on its own</small></h2>
-  {% if reviews %}
+<div class="pagehead">
+  <h1>Match review</h1>
+  <p class="summary-line">
+    {% if reviews %}<b>{{ '{:,}'.format(stats.pending_reviews) }}</b> pair{{ '' if stats.pending_reviews == 1 else 's' }} the matcher would not merge on its own{% if stats.pending_reviews > reviews|length %}, highest scores first, {{ reviews|length }} at a time{% endif %}.
+      Merge them if they are the same product.{% else %}Nothing waiting.{% endif %}
+  </p>
+</div>
+
+{% if reviews %}
+<section class="box">
   <div class="tablewrap">
   <table class="table">
-    <thead><tr><th>Score</th><th>Incoming listing</th><th>Existing product</th><th>Signals</th><th></th></tr></thead>
+    <thead><tr>
+      <th class="num">Score</th><th>Incoming listing</th><th>Existing product</th>
+      <th class="hide-sm">Signals</th><th></th>
+    </tr></thead>
     <tbody>
       {% for r in reviews %}
       <tr>
-        <td class="num"><b>{{ r.score }}</b></td>
+        <td class="num"><b>{{ '%.2f'|format(r.score) if r.score is number else r.score }}</b></td>
         <td>
           <div class="review-pair">
             {% if r.offer_image %}<img class="review-thumb" src="{{ r.offer_image }}" alt="">
             {% else %}<div class="review-thumb noimg"></div>{% endif %}
             <div>
               <div class="muted small">{{ r.offer_site }}</div>
-              <a href="{{ r.offer_url }}" target="_blank" rel="noopener nofollow">{{ r.offer_title }}</a>
+              <a class="t-title" href="{{ r.offer_url }}" target="_blank" rel="noopener nofollow">{{ r.offer_title }}</a>
             </div>
           </div>
         </td>
@@ -29,25 +47,27 @@
           <div class="review-pair">
             {% if r.product_image %}<img class="review-thumb" src="{{ r.product_image }}" alt="">
             {% else %}<div class="review-thumb noimg"></div>{% endif %}
-            <a href="/product/{{ r.product_slug }}">{{ r.product_title }}</a>
+            <a class="t-title" href="/product/{{ r.product_slug }}">{{ r.product_title }}</a>
           </div>
         </td>
-        <td class="small">
-          {% for k, v in r.signals.items() %}<span class="chip chip-quiet">{{ k }}: {{ v }}</span>{% endfor %}
+        <td class="small muted hide-sm signals">
+          {% for k, v in r.signals.items() %}<span>{{ signal(k, v) }}</span>{% if not loop.last %} &middot; {% endif %}{% endfor %}
         </td>
-        <td class="order-cell">
-          <form method="post" action="/admin/review/{{ r.id }}/approve" style="display:inline">
-            <button class="btn btn-sm btn-primary" type="submit">Merge</button></form>
-          <form method="post" action="/admin/review/{{ r.id }}/reject" style="display:inline">
-            <button class="btn btn-sm" type="submit">Keep separate</button></form>
+        <td class="cell-action">
+          <div class="order-cell">
+            <form method="post" action="/admin/review/{{ r.id }}/approve">
+              <button class="btn btn-sm" type="submit">Merge</button></form>
+            <form method="post" action="/admin/review/{{ r.id }}/reject">
+              <button class="btn btn-sm" type="submit">Keep separate</button></form>
+          </div>
         </td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
   </div>
-  {% else %}
-  <div class="panel"><p class="muted">Nothing pending.</p></div>
-  {% endif %}
 </section>
+{% else %}
+<section class="box"><div class="box-body muted">Nothing waiting. New pairs show up here after a crawl.</div></section>
+{% endif %}
 {% endblock %}

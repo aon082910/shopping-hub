@@ -2,60 +2,84 @@
 {% block title %}Admin — Shopping Hub{% endblock %}
 
 {% block content %}
-<h1>Admin</h1>
+{% set site_by_key = {} %}
+{% for s in sites %}{% set _ = site_by_key.update({s.key: s}) %}{% endfor %}
 
-<div class="statrow">
-  <div class="stat"><b>{{ '{:,}'.format(stats.products) }}</b><span>products</span></div>
-  <div class="stat"><b>{{ '{:,}'.format(stats.offers) }}</b><span>listings</span></div>
-  <div class="stat"><b>{{ '{:,}'.format(stats.multi_site) }}</b><span>multi-site</span></div>
-  <div class="stat"><b>{{ '{:,}'.format(stats.pending_reviews) }}</b><span>pending reviews</span></div>
-  <div class="stat"><b>{{ '{:,}'.format(stats.rejections) }}</b><span>rejected pairs</span></div>
+<div class="pagehead">
+  <h1>Admin</h1>
+  <p class="summary-line">
+    <b>{{ '{:,}'.format(stats.products) }}</b> products &middot;
+    <b>{{ '{:,}'.format(stats.offers) }}</b> listings &middot;
+    <b>{{ '{:,}'.format(stats.multi_site) }}</b> found on more than one site &middot;
+    <b>{{ '{:,}'.format(stats.rejections) }}</b> pair{{ '' if stats.rejections == 1 else 's' }} kept separate
+  </p>
 </div>
 
-<section>
-  <h2 class="section-head">Match review queue
-    <small>borderline merges the matcher declined to decide on its own</small></h2>
-  <div class="panel">
+{% if health_attention %}
+<section class="box box-warn">
+  <div class="box-head">
+    <h2>{{ health_attention|length }} site{{ '' if health_attention|length == 1 else 's' }} need{{ 's' if health_attention|length == 1 }} attention</h2>
+  </div>
+  <ul class="box-body plain-list">
+    {% for r in health_attention %}
+    <li><b>{{ r.site_name }}</b>: {{ r.status }}, {{ r.detail }}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section class="box">
+  <div class="box-head">
+    <h2>Match review</h2>
+    <small>possible matches the matcher would not merge on its own</small>
+  </div>
+  <div class="box-body actions-row">
     {% if stats.pending_reviews %}
-    <p><b>{{ '{:,}'.format(stats.pending_reviews) }}</b> pending review{{ 's' if stats.pending_reviews != 1 }}.
-      <a href="/admin/reviews">Open the review queue &rarr;</a></p>
+      <span><b>{{ '{:,}'.format(stats.pending_reviews) }}</b> pair{{ '' if stats.pending_reviews == 1 else 's' }} waiting for a decision.</span>
+      <a class="btn btn-primary" href="/admin/reviews">Review matches</a>
     {% else %}
-    <p class="muted">Nothing pending. <a href="/admin/reviews">Open the review queue &rarr;</a></p>
+      <span class="muted">Nothing waiting.</span>
+      <a class="btn" href="/admin/reviews">Open the review page</a>
     {% endif %}
   </div>
 </section>
 
-<section>
-  <h2 class="section-head">Adapter health
-    <small>a rotted selector does not raise &mdash; it just finds nothing</small></h2>
-  {% if health_attention %}
-  <div class="panel" style="border-color:var(--warn-ink);margin-bottom:12px">
-    <b>{{ health_attention|length }} site(s) need attention.</b>
-    <ul style="margin:8px 0 0">
-      {% for r in health_attention %}
-      <li><b>{{ r.site_name }}</b> &mdash; {{ r.status }}: {{ r.detail }}</li>
-      {% endfor %}
-    </ul>
+<section class="box">
+  <div class="box-head">
+    <h2>Sites</h2>
+    <small>listings found per crawl, compared with each site's usual count</small>
   </div>
-  {% endif %}
   <div class="tablewrap">
   <table class="table">
-    <thead><tr><th>Site</th><th>Status</th><th class="num">Recent</th>
-      <th class="num">Baseline</th><th class="num">Live listings</th><th>Detail</th></tr></thead>
+    <thead><tr>
+      <th>Site</th><th>Status</th>
+      <th class="num hide-sm">Recent</th><th class="num hide-sm">Usual</th><th class="num">Live listings</th>
+      <th>Detail</th><th></th>
+    </tr></thead>
     <tbody>
       {% for r in health %}
-      <tr>
-        <td>{{ r.site_name }}</td>
+      {% set s = site_by_key.get(r.site_key) %}
+      <tr class="{{ 'row-off' if r.status in ('idle', 'disabled') }}">
+        <td>{{ r.site_name }}
+          {% if s and s.needs_agent %}<span class="tag tag-warn">agent needed</span>{% endif %}</td>
         <td>
-          {% if r.status == 'ok' %}<span class="tag tag-ok">ok</span>
-          {% elif r.status in ('broken', 'blocked') %}<span class="tag tag-warn">{{ r.status }}</span>
-          {% elif r.status == 'degraded' %}<span class="tag tag-warn">degraded</span>
-          {% else %}<span class="tag tag-quiet">{{ r.status }}</span>{% endif %}
+          {% if r.status in ('broken', 'blocked', 'degraded') %}<span class="tag tag-warn">{{ r.status }}</span>
+          {% else %}{{ r.status }}{% endif %}
         </td>
-        <td class="num">{{ '%.0f'|format(r.recent_avg) }}</td>
-        <td class="num">{{ '%.0f'|format(r.baseline_avg) }}</td>
+        <td class="num hide-sm">{% if r.recent_runs %}{{ '%.0f'|format(r.recent_avg) }}{% else %}<span class="dash">&mdash;</span>{% endif %}</td>
+        <td class="num hide-sm">{% if r.recent_runs %}{{ '%.0f'|format(r.baseline_avg) }}{% else %}<span class="dash">&mdash;</span>{% endif %}</td>
         <td class="num">{{ '{:,}'.format(r.active_offers) }}</td>
-        <td class="small muted">{{ r.detail }}</td>
+        <td class="small">{{ r.detail }}</td>
+        <td class="cell-action">
+          {% if r.site_key in crawling %}
+            <span class="muted small">crawling&hellip;</span>
+          {% elif r.status != 'disabled' %}
+            <form method="post" action="/admin/crawl/{{ r.site_key }}">
+              <button class="btn btn-sm" type="submit"
+                      title="Crawl this site's full catalog now instead of waiting for the nightly run">Crawl now</button>
+            </form>
+          {% endif %}
+        </td>
       </tr>
       {% endfor %}
     </tbody>
@@ -63,10 +87,50 @@
   </div>
 </section>
 
-<section>
-  <h2 class="section-head">Rejected pairs
-    <small>listings you ruled are not the same product &mdash; the matcher will not
-      re-propose these</small></h2>
+<section class="box">
+  <div class="box-head">
+    <h2>Recent crawl runs</h2>
+    <small>last {{ runs|length }}</small>
+  </div>
+  {% if runs %}
+  <div class="tablewrap">
+  <table class="table">
+    <thead><tr>
+      <th>Site</th><th class="hide-sm">Search or mode</th><th>Started</th>
+      <th class="num hide-sm">Seen</th><th class="num">New</th><th class="num hide-sm">Updated</th><th>Result</th>
+    </tr></thead>
+    <tbody>
+      {% for r in runs %}
+      {% set s = site_by_key.get(r.site_key) %}
+      <tr>
+        <td>{{ s.name if s else r.site_key }}</td>
+        <td class="hide-sm">{{ r.query or r.mode }}</td>
+        <td class="small">{{ r.started_at.strftime('%Y-%m-%d %H:%M') if r.started_at }}</td>
+        <td class="num hide-sm">{{ r.offers_seen }}</td>
+        <td class="num">{{ r.offers_new }}</td>
+        <td class="num hide-sm">{{ r.offers_updated }}</td>
+        <td>
+          {% if r.ok %}ok
+          {% elif r.ok is none %}<span class="muted">running</span>
+          {% else %}<span class="tag tag-warn">failed</span>
+            {% if r.error %}<div class="small muted run-error">{{ r.error[:160] }}</div>{% endif %}
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <div class="box-body muted">No crawls yet.</div>
+  {% endif %}
+</section>
+
+<section class="box">
+  <div class="box-head">
+    <h2>Kept separate</h2>
+    <small>pairs you ruled are not the same product; the matcher will not suggest them again</small>
+  </div>
   {% if rejections %}
   <div class="tablewrap">
   <table class="table">
@@ -81,13 +145,11 @@
           {% else %}<span class="muted">{{ r.product_title }}</span>{% endif %}
         </td>
         <td class="small">{{ r.created_at.strftime('%Y-%m-%d %H:%M') if r.created_at }}</td>
-        <td class="order-cell">
+        <td class="cell-action">
           {% if r.canonical_id %}
-          <form method="post"
-                action="/admin/unblock/{{ r.offer_id }}/{{ r.canonical_id }}"
-                style="display:inline">
+          <form method="post" action="/admin/unblock/{{ r.offer_id }}/{{ r.canonical_id }}">
             <button class="btn btn-sm" type="submit"
-                    title="Allow the matcher to reconsider this pair">Undo</button>
+                    title="Let the matcher consider this pair again">Undo</button>
           </form>
           {% endif %}
         </td>
@@ -97,62 +159,7 @@
   </table>
   </div>
   {% else %}
-  <div class="panel"><p class="muted">No rejections recorded.</p></div>
+  <div class="box-body muted">No pairs kept separate yet.</div>
   {% endif %}
-</section>
-
-<section>
-  <h2 class="section-head">Recent crawl runs</h2>
-  <div class="tablewrap">
-  <table class="table">
-    <thead><tr><th>Site</th><th>Query</th><th>Started</th><th class="num">Seen</th>
-      <th class="num">New</th><th class="num">Updated</th><th>Result</th></tr></thead>
-    <tbody>
-      {% for r in runs %}
-      <tr>
-        <td>{{ r.site_key }}</td>
-        <td>{{ r.query or r.mode }}</td>
-        <td class="small">{{ r.started_at.strftime('%Y-%m-%d %H:%M') if r.started_at }}</td>
-        <td class="num">{{ r.offers_seen }}</td>
-        <td class="num">{{ r.offers_new }}</td>
-        <td class="num">{{ r.offers_updated }}</td>
-        <td>
-          {% if r.ok %}<span class="tag tag-ok">ok</span>
-          {% elif r.ok is none %}<span class="tag tag-quiet">running</span>
-          {% else %}<span class="tag tag-warn" title="{{ r.error }}">failed</span>{% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  </div>
-</section>
-
-<section>
-  <h2 class="section-head">Sources
-    <small>crawl a site's full catalog now, using every seed keyword in config.yaml,
-      instead of waiting for the nightly schedule</small></h2>
-  <table class="table">
-    <thead><tr><th>Site</th><th class="num">Listings</th><th>Ordering</th><th></th></tr></thead>
-    <tbody>
-      {% for s in sites %}
-      <tr>
-        <td>{{ s.name }}</td>
-        <td class="num">{{ '{:,}'.format(s.offers) }}</td>
-        <td>{% if s.needs_agent %}<span class="tag tag-warn">agent required</span>
-            {% else %}<span class="tag tag-ok">direct</span>{% endif %}</td>
-        <td class="order-cell">
-          {% if s.key in crawling %}
-          <span class="tag tag-quiet">crawling&hellip;</span>
-          {% else %}
-          <form method="post" action="/admin/crawl/{{ s.key }}" style="display:inline">
-            <button class="btn btn-sm" type="submit">Crawl</button>
-          </form>
-          {% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
 </section>
 {% endblock %}
