@@ -288,6 +288,7 @@ pre {
 
 .offers td { vertical-align: top; }
 .offers td:first-child { min-width: 260px; max-width: 380px; }
+.offers td.num { min-width: 96px; }
 .row-best td, .table tbody tr.row-best:hover td { background: var(--best); }
 .site-cell { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
 .offer-title {
@@ -295,7 +296,7 @@ pre {
   overflow: hidden; text-overflow: ellipsis; display: -webkit-box;
   -webkit-line-clamp: 2; -webkit-box-orient: vertical;
 }
-.native { font-size: 11px; color: var(--ink-soft); }
+.native { font-size: 12px; color: var(--ink-soft); }
 .orig, .tiers { font-size: 12px; color: var(--ink-soft); margin-top: 4px; }
 .orig summary, .tiers summary { cursor: pointer; }
 .minitable { margin-top: 4px; font-size: 12px; }
@@ -307,7 +308,7 @@ pre {
   border-radius: var(--radius-sm); border: 1px solid var(--line); margin-bottom: 4px;
 }
 .variant-group { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
-.variant-label { font-size: 11px; color: var(--ink-soft); margin-right: 2px; }
+.variant-label { font-size: 12px; color: var(--ink-soft); margin-right: 2px; }
 .variant-btn {
   font: inherit; font-size: 12px; line-height: 1.3; padding: 4px 8px; text-align: left; max-width: 100%;
   border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel);
@@ -315,7 +316,7 @@ pre {
 }
 .variant-btn:hover { border-color: var(--accent); }
 .variant-btn.selected { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-.variant-status { font-size: 11px; color: var(--ink-soft); margin-top: 2px; }
+.variant-status { font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
 .variant-status.is-soldout { color: var(--warn-ink); }
 .specs th { width: 32%; background: var(--head); font-weight: 600; }
 
@@ -365,7 +366,7 @@ pre {
 }
 .facts dt { color: var(--ink-soft); font-size: 13px; }
 .facts dd { margin: 0; font-variant-numeric: tabular-nums; }
-.facts .bigprice { margin-right: 8px; }
+.facts .bigprice { margin-right: 8px; line-height: 1; }
 .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 
 /* Sections stacked straight under <main> (product page) get the standard gap. */
@@ -374,7 +375,7 @@ main > .box { margin-top: 24px; }
 .box-rule .muted.small { margin-top: 4px; }
 .plain-list { margin: 8px 0 0; padding-left: 16px; }
 .reasons { margin: 4px 0 0; padding-left: 16px; }
-.best-note { color: var(--accent); font-size: 11px; font-weight: 600; }
+.best-note { color: var(--accent); font-size: 12px; font-weight: 600; }
 .warn-text { color: var(--warn-ink); }
 .order-cell form { margin: 0; }
 details.box > summary { cursor: pointer; list-style: none; }
@@ -385,7 +386,7 @@ details.box:not([open]) > summary { border-bottom: 0; border-radius: var(--radiu
   border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--ink);
 }
 .admin-tools p { flex-basis: 100%; margin: 0; }
-.sparkline { width: 100%; height: 180px; color: var(--accent); }
+.sparkline { width: 100%; height: 96px; color: var(--accent); }
 
 /* ----------------------------------------------------------------- buttons */
 .btn {
@@ -396,11 +397,11 @@ details.box:not([open]) > summary { border-bottom: 0; border-radius: var(--radiu
 }
 .btn:hover { text-decoration: none; border-color: var(--accent); }
 .btn-primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-.btn-sm { height: 28px; line-height: 26px; padding: 0 8px; font-size: 12px; }
+.btn-sm { height: 32px; line-height: 30px; padding: 0 8px; font-size: 12px; }
 .btn-quiet { background: none; color: var(--ink-soft); border: 0; }
 .btn-danger:hover { border-color: var(--warn-ink); color: var(--warn-ink); }
 .order-cell { display: flex; flex-direction: column; gap: 4px; align-items: stretch; min-width: 120px; }
-.order-cell .btn-quiet { text-align: left; padding: 0; height: auto; line-height: 1.5; }
+.order-cell .btn-quiet { width: 100%; }
 @media (pointer: coarse) {
   .btn, .searchbar input, .searchbar button, .filters input, .filters select { min-height: 44px; }
 }

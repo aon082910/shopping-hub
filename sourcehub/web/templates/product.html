@@ -92,13 +92,14 @@
       </tr>
     </thead>
     <tbody>
+      {% set unit_prices = offers|selectattr('price_usd')|map(attribute='price_usd')|list %}
+      {% set has_spread = unit_prices and unit_prices|max > unit_prices|min %}
       {% for o in offers %}
-      {% set is_best = cheapest_unit and o.id == cheapest_unit.id and offers|length > 1 %}
+      {% set is_best = has_spread and o.price_usd and o.price_usd == unit_prices|min %}
       <tr class="{{ 'row-best' if is_best }}">
         <td>
           <div class="site-cell">
             <b>{{ o.site_name }}</b>
-            {% if o.site_is_wholesale %}<span class="muted small">wholesale</span>{% endif %}
             {% if o.site_needs_agent %}<span class="tag tag-warn">agent needed</span>{% endif %}
           </div>
           <a class="offer-title" href="{{ o.url }}" target="_blank" rel="noopener nofollow">{{ o.title }}</a>
@@ -118,7 +119,7 @@
                 {% for v in o.variants %}
                 <tr>
                   <td>{{ v.name[:34] }}{% if not v.in_stock %} <span class="warn-text">sold out</span>{% endif %}</td>
-                  <td class="num">{% if v.price_usd %}${{ '%.2f'|format(v.price_usd) }}{% else %}&mdash;{% endif %}</td>
+                  <td class="num">{% if v.price_usd %}${{ '%.2f'|format(v.price_usd) }}{% else %}<span class="dash">&mdash;</span>{% endif %}</td>
                 </tr>
                 {% endfor %}
               </table>
@@ -134,20 +135,20 @@
               <div class="native"><span class="mono">{{ o.currency }}</span> {{ '%.2f'|format(o.price_native) }}</div>
             {% endif %}
             {% if o.variant_count > 1 and o.price_native_max %}
-              <div class="native">to {{ '%.2f'|format(o.price_native_max) }} across {{ o.variant_count }} options</div>
+              <div class="native">up to <span class="mono">{{ o.currency }}</span> {{ '%.2f'|format(o.price_native_max) }} across {{ o.variant_count }} options</div>
             {% endif %}
             {% if o.tiers %}
               <details class="tiers"><summary>{{ o.tiers|length }} price breaks</summary>
                 <table class="minitable">
                   {% for t in o.tiers %}
                   <tr><td>{{ t.min_qty }}{% if t.max_qty %}&ndash;{{ t.max_qty }}{% else %}+{% endif %}</td>
-                      <td class="num">{% if t.price_usd %}${{ '%.2f'|format(t.price_usd) }}{% else %}&mdash;{% endif %}</td></tr>
+                      <td class="num">{% if t.price_usd %}${{ '%.2f'|format(t.price_usd) }}{% else %}<span class="dash">&mdash;</span>{% endif %}</td></tr>
                   {% endfor %}
                 </table>
               </details>
             {% endif %}
           {% else %}
-            <span class="muted">on request</span>
+            <span class="dash" title="The site shows no price; ask the seller">&mdash;</span>
           {% endif %}
         </td>
 
@@ -371,7 +372,7 @@
 <section class="box">
   <div class="box-head"><h2>Lowest price over time</h2><small id="chart-range"></small></div>
   <div class="box-body">
-    <svg id="chart" viewBox="0 0 720 140" preserveAspectRatio="none" class="sparkline"></svg>
+    <svg id="chart" viewBox="0 0 720 96" preserveAspectRatio="none" class="sparkline"></svg>
   </div>
 </section>
 {% endif %}
@@ -469,7 +470,7 @@ document.querySelectorAll('.thumbs img').forEach(t => {
   const data = {{ history|tojson }};
   const svg = document.getElementById('chart');
   if (!svg || !data || data.length < 2) return;
-  const W = 720, H = 140, PAD = 8;
+  const W = 720, H = 96, PAD = 8;
   const prices = data.map(d => d.price);
   const lo = Math.min(...prices), hi = Math.max(...prices);
   const span = (hi - lo) || 1;
