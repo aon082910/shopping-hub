@@ -66,6 +66,7 @@ Sizes: 12, 13, 14 (body), 16, 20 (page title). Weights: 400 and 600 only. Prices
 - Row hover: faint `--head` background. A whole row may be a link target, but the title cell holds the real `<a>`.
 - Thumbnails in tables: 40px square, `object-fit: contain`, 3px radius, 1px border.
 - Empty cells show an em dash in `--ink-soft`, not "N/A" or "not listed".
+- A row with nothing in it yet (a source with 0 listings) is dimmed to 55% opacity (`.row-off`). That is the only dimmed state.
 
 ## Forms and buttons
 

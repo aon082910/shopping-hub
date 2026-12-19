@@ -1,12 +1,10 @@
 # Shopping Hub
 
-Shopping Hub compares the same product across marketplaces like AliExpress, Alibaba, 1688, DHgate, LCSC, eBay and Best Buy. Each product gets one page with every site's price, minimum order quantity and shipping, translated to English, plus a US retail price so you can tell whether importing is actually cheaper.
+I wanted one page that shows what a part really costs on AliExpress, Alibaba, 1688, DHgate, LCSC and the rest, without ten open tabs. Shopping Hub crawls those sites, works out which listings are the same item, and puts every site's price, minimum order and shipping in one table, translated to English. eBay and Best Buy prices sit next to them, so I can see whether importing is cheaper than buying here.
 
-What it does well:
+Sites that don't ship to the US are marked, and the product page shows what a forwarding agent would add. It runs on my Unraid server on my own network. It doesn't buy anything. Every link opens the seller's page or a forwarding agent's.
 
-- **Matches products across sites**, so you see one item instead of fifteen listings.
-- **Shows the real cost**, including minimums, fees and a US baseline.
-- **Handles forwarding agents** for sites that won't ship to the US.
+![Shopping Hub home page: catalog summary, newest listings, categories and sources](docs/screenshot.png)
 
 Image: [allornothing/shopping-hub](https://hub.docker.com/r/allornothing/shopping-hub) · Source: [aon082910/shopping-hub](https://github.com/aon082910/shopping-hub)
 
