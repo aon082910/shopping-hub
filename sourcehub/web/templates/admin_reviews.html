@@ -4,10 +4,11 @@
 {% macro signal(k, v) -%}
   {%- set names = {'image': 'image', 'title': 'title', 'specs': 'specs', 'spec_overlap': 'shared specs',
                    'code_match': 'same part number', 'base': 'base score'} -%}
-  {%- if v is sameas true %}{{ names.get(k, k) }}: yes
-  {%- elif v is sameas false %}{{ names.get(k, k) }}: no
-  {%- elif v is number %}{{ names.get(k, k) }} {{ '%.2f'|format(v) if v is float else v }}
-  {%- else %}{{ names.get(k, k) }}: {{ v }}{% endif -%}
+  {%- set label = names.get(k, k|replace('_', ' ')) -%}
+  {%- if v is sameas true %}{{ label }}: yes
+  {%- elif v is sameas false %}{{ label }}: no
+  {%- elif v is number %}{{ label }} {{ '%.2f'|format(v) if v is float else v }}
+  {%- else %}{{ label }}: {{ v }}{% endif -%}
 {%- endmacro %}
 
 {% block content %}
@@ -24,7 +25,7 @@
 {% if reviews %}
 <section class="box">
   <div class="tablewrap">
-  <table class="table">
+  <table class="table stack-sm">
     <thead><tr>
       <th class="num">Score</th><th>Incoming listing</th><th>Existing product</th>
       <th class="hide-sm">Signals</th><th></th>
@@ -32,7 +33,7 @@
     <tbody>
       {% for r in reviews %}
       <tr>
-        <td class="num"><b>{{ '%.2f'|format(r.score) if r.score is number else r.score }}</b></td>
+        <td class="num score-cell">{% if r.score is number %}<b>{{ '%.2f'|format(r.score) }}</b><span class="show-sm muted small"> match score</span>{% else %}<span class="dash">&mdash;</span>{% endif %}</td>
         <td>
           <div class="review-pair">
             {% if r.offer_image %}<img class="review-thumb" src="{{ r.offer_image }}" alt="">

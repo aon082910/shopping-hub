@@ -54,14 +54,15 @@
     <thead><tr>
       <th>Site</th><th>Status</th>
       <th class="num hide-sm">Recent</th><th class="num hide-sm">Usual</th><th class="num">Live listings</th>
-      <th>Detail</th><th></th>
+      <th></th>
     </tr></thead>
     <tbody>
       {% for r in health %}
       {% set s = site_by_key.get(r.site_key) %}
       <tr class="{{ 'row-off' if r.status in ('idle', 'disabled') }}">
         <td>{{ r.site_name }}
-          {% if s and s.needs_agent %}<span class="tag tag-warn">agent needed</span>{% endif %}</td>
+          {% if s and s.needs_agent %}<span class="tag tag-warn">agent needed</span>{% endif %}
+          <div class="small muted">{{ r.detail }}</div></td>
         <td>
           {% if r.status in ('broken', 'blocked', 'degraded') %}<span class="tag tag-warn">{{ r.status }}</span>
           {% else %}{{ r.status }}{% endif %}
@@ -69,7 +70,6 @@
         <td class="num hide-sm">{% if r.recent_runs %}{{ '%.0f'|format(r.recent_avg) }}{% else %}<span class="dash">&mdash;</span>{% endif %}</td>
         <td class="num hide-sm">{% if r.recent_runs %}{{ '%.0f'|format(r.baseline_avg) }}{% else %}<span class="dash">&mdash;</span>{% endif %}</td>
         <td class="num">{{ '{:,}'.format(r.active_offers) }}</td>
-        <td class="small">{{ r.detail }}</td>
         <td class="cell-action">
           {% if r.site_key in crawling %}
             <span class="muted small">crawling&hellip;</span>
@@ -104,16 +104,16 @@
       {% set s = site_by_key.get(r.site_key) %}
       <tr>
         <td>{{ s.name if s else r.site_key }}</td>
-        <td class="hide-sm">{{ r.query or r.mode }}</td>
-        <td class="small">{{ r.started_at.strftime('%Y-%m-%d %H:%M') if r.started_at }}</td>
+        <td class="hide-sm">{{ r.query or r.mode or '' }}{% if not (r.query or r.mode) %}<span class="dash">&mdash;</span>{% endif %}</td>
+        <td class="small">{% if r.started_at %}{{ r.started_at.strftime('%Y-%m-%d %H:%M') }}{% else %}<span class="dash">&mdash;</span>{% endif %}</td>
         <td class="num hide-sm">{{ r.offers_seen }}</td>
         <td class="num">{{ r.offers_new }}</td>
         <td class="num hide-sm">{{ r.offers_updated }}</td>
         <td>
           {% if r.ok %}ok
           {% elif r.ok is none %}<span class="muted">running</span>
-          {% else %}<span class="tag tag-warn">failed</span>
-            {% if r.error %}<div class="small muted run-error">{{ r.error[:160] }}</div>{% endif %}
+          {% else %}<span class="tag tag-warn">Failed</span>
+            {% if r.error %}<div class="small muted run-error" title="{{ r.error[:500] }}">{{ (r.error.strip().splitlines() or [''])[-1][:120] }}</div>{% endif %}
           {% endif %}
         </td>
       </tr>
@@ -144,7 +144,7 @@
             <a href="/product/{{ r.product_slug }}">{{ r.product_title }}</a>
           {% else %}<span class="muted">{{ r.product_title }}</span>{% endif %}
         </td>
-        <td class="small">{{ r.created_at.strftime('%Y-%m-%d %H:%M') if r.created_at }}</td>
+        <td class="small">{% if r.created_at %}{{ r.created_at.strftime('%Y-%m-%d %H:%M') }}{% else %}<span class="dash">&mdash;</span>{% endif %}</td>
         <td class="cell-action">
           {% if r.canonical_id %}
           <form method="post" action="/admin/unblock/{{ r.offer_id }}/{{ r.canonical_id }}">
