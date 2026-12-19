@@ -22,6 +22,7 @@ Two colors plus neutrals. Nothing else.
 | Token | Light | Dark | Use |
 |---|---|---|---|
 | `--accent` | `#0b63c4` | `#4c9aff` | Links, the primary button, focus ring, selected state, the lowest-price row tint. |
+| `--accent-ink` | `#ffffff` | `#0f1216` | Text on an accent background. Dark mode uses near-black because white on the lighter dark-mode blue is too faint. |
 | `--warn-ink` / `--warn-bg` | `#8a4b00` / `#fff4e0` | `#f0b866` / `#33260e` | Anything that needs attention: forwarding agent needed, stale price, failed crawl, sold out. |
 | `--ink` | `#1d2127` | `#e6e9ed` | Body text. |
 | `--ink-soft` | `#5d6673` | `#9aa4b2` | Secondary text, counts, column headers. |
@@ -43,11 +44,11 @@ One pair, both from the system:
 - Text: `system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif`
 - Code, SKUs, currency codes, CLI text: `ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace`
 
-Sizes: 12, 13, 14 (body), 16, 20 (page title). Weights: 400 and 600 only. Prices and counts use `font-variant-numeric: tabular-nums`.
+Sizes: 11 (tags only), 12, 13, 14 (body), 16, 20 (page title). Weights: 400 and 600 only; `b` and `strong` render at 600. Prices and counts use `font-variant-numeric: tabular-nums`.
 
 ## Spacing and shape
 
-- Spacing scale (px): 4, 8, 12, 16, 24, 32, 48. Use only these.
+- Spacing scale (px): 4, 8, 12, 16, 24, 32, 48. Use only these, plus 2 and 6 inside small inline parts (tags, compact list rows).
 - Radius: 4px on panels, inputs and buttons. Images in tables: 3px. No pills except the small text tags below.
 - No box shadows except on open popovers (the Categories menu).
 - Page width: 1280px max. Side gutters 16px.
@@ -66,12 +67,12 @@ Sizes: 12, 13, 14 (body), 16, 20 (page title). Weights: 400 and 600 only. Prices
 - Row hover: faint `--head` background. A whole row may be a link target, but the title cell holds the real `<a>`.
 - Thumbnails in tables: 40px square, `object-fit: contain`, 3px radius, 1px border.
 - Empty cells show an em dash in `--ink-soft`, not "N/A" or "not listed".
-- A row with nothing in it yet (a source with 0 listings) is dimmed to 55% opacity (`.row-off`). That is the only dimmed state.
+- A row with nothing in it yet (a source with 0 listings) shows its text in `--ink-soft` (`.row-off`). Do not use opacity; it drops contrast below WCAG AA. That is the only dimmed state.
 
 ## Forms and buttons
 
 - Inputs: 32px tall (36px for the main search), 1px `--line` border, 4px radius, `--panel` background. Focus: 2px `--accent` outline.
-- Primary button: `--accent` background, white text. One per screen area.
+- Primary button: `--accent` background, `--accent-ink` text. One per screen area.
 - Secondary button: `--panel` background, `--line` border, `--ink` text.
 - Labels above inputs, 12px, 600 weight, `--ink-soft`.
 - Touch targets at least 32px on desktop, 44px on narrow screens.

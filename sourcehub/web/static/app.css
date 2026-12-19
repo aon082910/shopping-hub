@@ -50,7 +50,7 @@ body {
 }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
-h1, h2, h3 { font-weight: 600; }
+h1, h2, h3, b, strong { font-weight: 600; }
 .wrap { max-width: 1280px; margin: 0 auto; padding: 0 16px; }
 .muted { color: var(--ink-soft); }
 .small { font-size: 12px; }
@@ -170,7 +170,7 @@ a.t-title:hover { color: var(--accent); }
 }
 .catlist summary::-webkit-details-marker { display: none; }
 .catlist summary::before {
-  content: ""; flex: none; width: 0; height: 0; margin: 7px 6px 0 0;
+  content: ""; flex: none; width: 0; height: 0; margin: 6px 6px 0 0;
   border-left: 4px solid var(--ink-soft); border-top: 4px solid transparent; border-bottom: 4px solid transparent;
 }
 .catlist details[open] summary::before { transform: rotate(90deg); }
@@ -453,7 +453,7 @@ pre {
 .watch-existing { display: grid; gap: 8px; margin-bottom: 16px; }
 .watch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 
-.row-off { opacity: .55; }
+.row-off, .row-off td { color: var(--ink-soft); }
 .hit { color: var(--accent); }
 .trunc { word-break: break-all; }
 
