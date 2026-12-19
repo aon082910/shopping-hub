@@ -1,5 +1,9 @@
 {% extends "base.html" %}
-{% block title %}{{ product.title }} — Shopping Hub{% endblock %}
+{% block title %}{{ product.title }} - Shopping Hub{% endblock %}
+
+{% macro money(v) -%}
+  {% if v %}${{ '%.2f'|format(v) }}{% else %}<span class="dash">&mdash;</span>{% endif %}
+{%- endmacro %}
 
 {% block content %}
 <nav class="crumbs">
@@ -19,58 +23,61 @@
       </div>
       {% endif %}
     {% else %}
-      <div class="noimg noimg-lg">no image</div>
+      <div class="noimg noimg-lg"></div>
     {% endif %}
   </div>
 
   <div class="summary">
     <h1>{{ product.title }}</h1>
-    <div class="idline">
-      {% if product.brand %}<span><b>Brand</b> {{ product.brand }}</span>{% endif %}
-      {% if product.model %}<span><b>Model</b> {{ product.model }}</span>{% endif %}
-      {% if product.mpn and product.mpn != product.model %}<span><b>MPN</b> {{ product.mpn }}</span>{% endif %}
-      {% if product.gtin %}<span><b>GTIN</b> {{ product.gtin }}</span>{% endif %}
-    </div>
 
-    <div class="pricebox">
-      {% if product.best_price_usd %}
-        <div class="bigprice">${{ '%.2f'|format(product.best_price_usd) }}
-          <small>lowest unit price</small></div>
-        {% if product.max_price_usd and product.max_price_usd > product.best_price_usd %}
-          <div class="spread">
-            highest listed ${{ '%.2f'|format(product.max_price_usd) }}
-            — a <b>{{ product.savings_pct }}%</b> spread across {{ product.site_count }} sites
-          </div>
-        {% endif %}
-      {% else %}
-        <div class="bigprice muted">Price on request</div>
+    <dl class="facts">
+      <dt>Lowest unit price</dt>
+      <dd>
+        {% if product.best_price_usd %}
+          <span class="bigprice">${{ '%.2f'|format(product.best_price_usd) }}</span>
+          {% if cheapest_unit %}<span class="muted">on {{ cheapest_unit.site_name }}</span>{% endif %}
+        {% else %}<span class="muted">Price on request</span>{% endif %}
+      </dd>
+
+      {% if product.max_price_usd and product.best_price_usd and product.max_price_usd > product.best_price_usd %}
+      <dt>Highest listed</dt>
+      <dd>${{ '%.2f'|format(product.max_price_usd) }}
+        <span class="muted">({{ product.savings_pct }}% more)</span></dd>
       {% endif %}
 
       {% if cheapest_landed and cheapest_landed.landed_cost_usd %}
-        <div class="landed">
-          Cheapest <b>landed cost</b> for one minimum order:
-          <b>${{ '%.2f'|format(cheapest_landed.landed_cost_usd) }}</b>
-          on {{ cheapest_landed.site_name }}
-          ({{ cheapest_landed.moq }} {{ cheapest_landed.moq_unit }}{{ '' if cheapest_landed.moq == 1 else 's' }}
-          {% if cheapest_landed.shipping_cost_usd %}+ ${{ '%.2f'|format(cheapest_landed.shipping_cost_usd) }} shipping{% endif %})
-        </div>
+      <dt>Cheapest landed cost</dt>
+      <dd><b>${{ '%.2f'|format(cheapest_landed.landed_cost_usd) }}</b>
+        <span class="muted">on {{ cheapest_landed.site_name }}, for the minimum order of
+          {{ cheapest_landed.moq }} {{ cheapest_landed.moq_unit }}{{ '' if cheapest_landed.moq == 1 else 's' }}{% if cheapest_landed.shipping_cost_usd %}
+          incl. ${{ '%.2f'|format(cheapest_landed.shipping_cost_usd) }} shipping{% endif %}</span></dd>
       {% endif %}
 
-      <div class="summary-chips">
-        <span class="chip">{{ product.offer_count }} listings</span>
-        <span class="chip">{{ product.site_count }} marketplaces</span>
-        {% if product.min_moq %}<span class="chip">min order {{ product.min_moq }}</span>{% endif %}
-        <span class="chip chip-quiet">updated {{ product.last_seen.strftime('%Y-%m-%d') if product.last_seen }}</span>
-      </div>
+      <dt>Listings</dt>
+      <dd>{{ product.offer_count }} on {{ product.site_count }} site{{ '' if product.site_count == 1 else 's' }}
+        {% if product.min_moq and product.min_moq > 1 %}<span class="muted">&middot; minimum order from {{ product.min_moq }}</span>{% endif %}</dd>
+
+      {% if product.brand %}<dt>Brand</dt><dd>{{ product.brand }}</dd>{% endif %}
+      {% if product.model %}<dt>Model</dt><dd class="mono">{{ product.model }}</dd>{% endif %}
+      {% if product.mpn and product.mpn != product.model %}<dt>MPN</dt><dd class="mono">{{ product.mpn }}</dd>{% endif %}
+      {% if product.gtin %}<dt>GTIN</dt><dd class="mono">{{ product.gtin }}</dd>{% endif %}
+
+      {% if product.last_seen %}<dt>Last seen</dt><dd>{{ product.last_seen.strftime('%Y-%m-%d') }}</dd>{% endif %}
+    </dl>
+
+    <div class="actions">
+      <a class="btn" href="#watch">Watch this price</a>
+      <a class="btn" href="/export/product/{{ product.slug }}.csv">Download CSV</a>
     </div>
   </div>
 </div>
 
 <!-- ------------------------------------------------------------ price table -->
-<section>
-  <h2 class="section-head">Price by marketplace
-    <small>unit price, minimum order, and shipping as disclosed by each site</small></h2>
-
+<section class="box">
+  <div class="box-head">
+    <h2>Price by marketplace</h2>
+    <small>as each site lists it</small>
+  </div>
   <div class="tablewrap">
   <table class="table offers">
     <thead>
@@ -81,66 +88,67 @@
         <th class="num">Shipping</th>
         <th class="num">Landed cost</th>
         <th>Seller</th>
-        <th>Order</th>
+        <th></th>
       </tr>
     </thead>
     <tbody>
+      {% set unit_prices = offers|selectattr('price_usd')|map(attribute='price_usd')|list %}
+      {% set has_spread = unit_prices and unit_prices|max > unit_prices|min %}
       {% for o in offers %}
-      <tr class="{{ 'row-best' if cheapest_unit and o.id == cheapest_unit.id }}">
+      {% set is_best = has_spread and o.price_usd and o.price_usd == unit_prices|min %}
+      <tr class="{{ 'row-best' if is_best }}">
         <td>
           <div class="site-cell">
             <b>{{ o.site_name }}</b>
-            {% if o.site_needs_agent %}<span class="tag tag-warn">agent</span>{% endif %}
-            {% if o.site_is_wholesale %}<span class="tag tag-quiet">wholesale</span>{% endif %}
+            {% if o.site_needs_agent %}<span class="tag tag-warn">agent needed</span>{% endif %}
           </div>
           <a class="offer-title" href="{{ o.url }}" target="_blank" rel="noopener nofollow">{{ o.title }}</a>
           {% if o.was_translated %}
             <details class="orig"><summary>original listing text</summary>
               <span lang="zh">{{ o.title_raw }}</span></details>
           {% endif %}
+          {% if o.variants and o.variants_have_options %}
+            <div class="variant-picker" data-offer="{{ o.id }}">
+              <script type="application/json" class="variant-data">{{ o.variants | tojson }}</script>
+              <div class="variant-groups"></div>
+              <div class="variant-status"></div>
+            </div>
+          {% elif o.variants %}
+            <details class="tiers"><summary>{{ o.variants|length }} options</summary>
+              <table class="minitable">
+                {% for v in o.variants %}
+                <tr>
+                  <td>{{ v.name[:34] }}{% if not v.in_stock %} <span class="warn-text">sold out</span>{% endif %}</td>
+                  <td class="num">{% if v.price_usd %}${{ '%.2f'|format(v.price_usd) }}{% else %}<span class="dash">&mdash;</span>{% endif %}</td>
+                </tr>
+                {% endfor %}
+              </table>
+            </details>
+          {% endif %}
         </td>
 
         <td class="num">
           {% if o.price_usd %}
             <b>${{ '%.2f'|format(o.price_usd) }}</b>
+            {% if is_best %}<div class="best-note">lowest</div>{% endif %}
             {% if o.currency != 'USD' %}
-              <div class="native">{{ o.currency }} {{ '%.2f'|format(o.price_native) }}</div>
+              <div class="native"><span class="mono">{{ o.currency }}</span> {{ '%.2f'|format(o.price_native) }}</div>
             {% endif %}
             {% if o.variant_count > 1 and o.price_native_max %}
-              <div class="native">to {{ '%.2f'|format(o.price_native_max) }}
-                across {{ o.variant_count }} options</div>
-            {% endif %}
-            {% if o.variants and o.variants_have_options %}
-              <div class="variant-picker" data-offer="{{ o.id }}">
-                <script type="application/json" class="variant-data">{{ o.variants | tojson }}</script>
-                <div class="variant-groups"></div>
-                <div class="variant-status"></div>
-              </div>
-            {% elif o.variants %}
-              <details class="tiers"><summary>{{ o.variants|length }} options</summary>
-                <table class="minitable">
-                  {% for v in o.variants %}
-                  <tr>
-                    <td>{{ v.name[:34] }}{% if not v.in_stock %} <i>(out)</i>{% endif %}</td>
-                    <td class="num">{% if v.price_usd %}${{ '%.2f'|format(v.price_usd) }}
-                        {% else %}&mdash;{% endif %}</td>
-                  </tr>
-                  {% endfor %}
-                </table>
-              </details>
+              <div class="native">up to <span class="mono">{{ o.currency }}</span> {{ '%.2f'|format(o.price_native_max) }} across {{ o.variant_count }} options</div>
             {% endif %}
             {% if o.tiers %}
               <details class="tiers"><summary>{{ o.tiers|length }} price breaks</summary>
                 <table class="minitable">
                   {% for t in o.tiers %}
-                  <tr><td>{{ t.min_qty }}{% if t.max_qty %}–{{ t.max_qty }}{% else %}+{% endif %}</td>
-                      <td class="num">${{ '%.2f'|format(t.price_usd) if t.price_usd else '—' }}</td></tr>
+                  <tr><td>{{ t.min_qty }}{% if t.max_qty %}&ndash;{{ t.max_qty }}{% else %}+{% endif %}</td>
+                      <td class="num">{% if t.price_usd %}${{ '%.2f'|format(t.price_usd) }}{% else %}<span class="dash">&mdash;</span>{% endif %}</td></tr>
                   {% endfor %}
                 </table>
               </details>
             {% endif %}
           {% else %}
-            <span class="muted">on request</span>
+            <span class="dash" title="The site shows no price; ask the seller">&mdash;</span>
           {% endif %}
         </td>
 
@@ -150,11 +158,11 @@
 
         <td class="num">
           {% if o.shipping_free %}
-            <span class="tag tag-ok">free</span>
+            Free
           {% elif o.shipping_cost_usd is not none %}
             ${{ '%.2f'|format(o.shipping_cost_usd) }}
           {% else %}
-            <span class="muted">not listed</span>
+            <span class="dash" title="The site does not list shipping">&mdash;</span>
           {% endif %}
           {% if o.shipping_from %}<div class="native">from {{ o.shipping_from }}</div>{% endif %}
           {% if o.shipping_note %}
@@ -165,60 +173,57 @@
         <td class="num">
           {% if o.landed_cost_usd %}
             <b>${{ '%.2f'|format(o.landed_cost_usd) }}</b>
-            <div class="native">{{ o.moq }} × unit{% if o.shipping_cost_usd %} + ship{% endif %}{% if o.duty_usd %} + duty{% endif %}</div>
+            <div class="native">{{ o.moq }} &times; unit{% if o.shipping_cost_usd %} + ship{% endif %}{% if o.duty_usd %} + duty{% endif %}</div>
             {% if o.duty_usd %}
               <div class="native">duty ${{ '%.2f'|format(o.duty_usd) }}
                 ({{ '%.1f'|format(o.duty_rate * 100) }}%)</div>
             {% endif %}
-          {% else %}<span class="muted">—</span>{% endif %}
+          {% else %}<span class="dash">&mdash;</span>{% endif %}
         </td>
 
         <td>
           {% if o.seller_name %}
             {% if o.supplier_id %}
-              <a href="/supplier/{{ o.supplier_id }}"
-                 title="Everything this supplier lists">{{ o.seller_name }}</a>
+              <a href="/supplier/{{ o.supplier_id }}" title="Everything this supplier lists">{{ o.seller_name }}</a>
             {% elif o.seller_url %}
               <a href="{{ o.seller_url }}" target="_blank" rel="noopener nofollow">{{ o.seller_name }}</a>
             {% else %}{{ o.seller_name }}{% endif %}
-          {% else %}<span class="muted">—</span>{% endif %}
-          <div class="native">
-            {% if o.verified %}<span class="tag tag-ok">verified</span>{% endif %}
-            {% if o.seller_years %}{{ o.seller_years }}y{% endif %}
-            {% if o.rating %}★ {{ '%.1f'|format(o.rating) }}{% endif %}
-            {% if o.orders_count %}· {{ '{:,}'.format(o.orders_count) }} sold{% endif %}
-          </div>
+          {% else %}<span class="dash">&mdash;</span>{% endif %}
           {% set t = trust.get(o.id) %}
+          {% set meta = [] %}
+          {% if o.seller_years %}{% set _ = meta.append(o.seller_years ~ ' yrs') %}{% endif %}
+          {% if o.rating and not (t and t.positives and 'rated' in t.positives[0]) %}{% set _ = meta.append('rated ' ~ '%.1f'|format(o.rating)) %}{% endif %}
+          {% if o.orders_count %}{% set _ = meta.append('{:,}'.format(o.orders_count) ~ ' sold') %}{% endif %}
+          {% if o.verified and not (t and t.positives) %}{% set _ = meta.append('verified by the site') %}{% endif %}
+          {% if meta %}<div class="native">{{ meta|join(' · ') }}</div>{% endif %}
           {% if t and t.level != 'ok' and t.level != 'unknown' %}
             <details class="orig">
               <summary><span class="tag {{ 'tag-warn' if t.level == 'risk' else 'tag-quiet' }}">
                 {{ 'high risk' if t.level == 'risk' else 'check seller' }}</span></summary>
-              <ul style="margin:4px 0 0;padding-left:16px">
+              <ul class="reasons">
                 {% for reason in t.reasons %}<li>{{ reason }}</li>{% endfor %}
               </ul>
             </details>
           {% elif t and t.positives %}
             <div class="native">{{ t.positives[0] }}</div>
           {% endif %}
-
         </td>
 
-        <td class="order-cell">
-          {% if o.can_split %}
-          <form method="post" action="/admin/split/{{ o.id }}" style="display:inline">
-            <button class="btn btn-sm" type="submit"
-                    title="This listing is not the same product - move it out">Split</button>
-          </form>
-          {% endif %}
+        <td><div class="order-cell">
           {% for a in o.agent_links %}
-            <a class="btn btn-sm {{ 'btn-primary' if a.is_direct else '' }}"
-               href="{{ a.url }}" target="_blank" rel="noopener nofollow"
+            <a class="btn btn-sm" href="{{ a.url }}" target="_blank" rel="noopener nofollow"
                title="{{ a.fee_note or '' }}">{{ 'Buy' if a.is_direct else a.name }}</a>
           {% endfor %}
           {% if o.fees_note %}
             <details class="orig"><summary>fees</summary>{{ o.fees_note }}</details>
           {% endif %}
-        </td>
+          {% if o.can_split %}
+          <form method="post" action="/admin/split/{{ o.id }}">
+            <button class="btn btn-sm btn-quiet" type="submit"
+                    title="This listing is not the same product. Move it out.">Split</button>
+          </form>
+          {% endif %}
+        </div></td>
       </tr>
 
       {% if o.agent_notice %}
@@ -233,9 +238,9 @@
                 + service ${{ '%.2f'|format(o.agent_estimate.service_fee) }}
                 + China domestic ${{ '%.2f'|format(o.agent_estimate.domestic_shipping) }}
                 + international ${{ '%.2f'|format(o.agent_estimate.international_shipping) }}
-                = <b>${{ '%.2f'|format(o.agent_estimate.total) }}</b>
-                <span class="muted">— estimate only; real freight is billed on volumetric
-                weight once the item reaches the agent's warehouse.</span>
+                = <b>${{ '%.2f'|format(o.agent_estimate.total) }}</b>.
+                Estimate only; the agent bills real freight on volumetric weight once the
+                item reaches its warehouse.
               </div>
             {% endif %}
           </div>
@@ -246,118 +251,104 @@
     </tbody>
   </table>
   </div>
+  <div class="box-foot muted">
+    {% if not duty.enabled %}
+      Landed costs leave out import duty; duty estimates are turned off.
+    {% else %}
+      Duty is estimated from tariff rates{% if duty.as_of %} as of {{ duty.as_of }}{% if duty.staleness_days and duty.staleness_days > 180 %}
+      <span class="tag tag-warn">{{ duty.staleness_days }} days old</span>{% endif %}{% endif %}.
+      Estimates only, not a customs ruling. Brokerage and processing fees are not included.
+    {% endif %}
+  </div>
 </section>
 
-<!-- ---------------------------------------------------------------- specs -->
-<!-- ------------------------------------------------------ economics -->
+<!-- ------------------------------------------------------------ economics -->
 {% if economics and (economics.break_evens or economics.baseline or economics.rows) %}
-<section>
-  <h2 class="section-head">What it actually costs
-    <small>landed cost at quantity &mdash; unit price alone cannot answer this</small></h2>
+{% set rows = economics.rows or [] %}
+{% set varied = (rows|map(attribute='site')|unique|list|length > 1)
+             or (rows|map(attribute='effective_unit')|unique|list|length > 1)
+             or (rows|selectattr('overage')|list|length > 0) %}
+<section class="box">
+  <div class="box-head">
+    <h2>Cost at quantity</h2>
+    <small>landed cost for the number you need</small>
+  </div>
 
   {% if economics.baseline %}
-  <div class="panel" style="margin-bottom:14px">
+  <div class="box-body box-rule">
     {% if economics.baseline.importing_wins %}
-      <b>Importing is cheaper for a single unit.</b>
+      <b>Importing is cheaper for one unit:</b>
       ${{ '%.2f'|format(economics.baseline.sourcing_landed) }} from
       {{ economics.baseline.sourcing_site }} against
       ${{ '%.2f'|format(economics.baseline.baseline_landed) }} on
-      {{ economics.baseline.site }} (US retail) &mdash;
-      <b>{{ economics.baseline.pct }}% less</b>.
+      {{ economics.baseline.site }} (US retail), {{ economics.baseline.pct }}% less.
     {% else %}
-      <b>Buying domestically is cheaper here.</b>
+      <b>Buying in the US is cheaper here:</b>
       {{ economics.baseline.site }} is
       ${{ '%.2f'|format(-economics.baseline.saving) }} less than the best import
       option at one unit, before any customs delay or return hassle.
     {% endif %}
-    <div class="muted small" style="margin-top:6px">
-      Excludes duty and any forwarding-agent fees. Sites that do not publish
-      shipping are counted at zero, so import costs are optimistic.
+    <div class="muted small">
+      Leaves out duty and forwarding-agent fees. Sites that do not list shipping count
+      as zero, so import costs here are on the low side.
     </div>
   </div>
   {% endif %}
 
   {% if economics.break_evens %}
-  <div class="panel" style="margin-bottom:14px">
-    <b>Break-even on wholesale</b>
-    <ul style="margin:8px 0 0">
+  <div class="box-body box-rule">
+    <b>Wholesale break-even</b>
+    <ul class="plain-list">
       {% for b in economics.break_evens %}
       <li>
-        <b>{{ b.site }}</b> (${{ '%.2f'|format(b.unit_usd) }} &times; MOQ {{ b.moq }})
-        becomes cheaper than {{ b.versus }} once you need
-        <b>{{ b.quantity }}</b> unit{{ '' if b.quantity == 1 else 's' }}
-        &mdash; saving ${{ '%.2f'|format(b.saving) }} at that quantity.
+        {{ b.site }} (${{ '%.2f'|format(b.unit_usd) }} &times; minimum {{ b.moq }})
+        beats {{ b.versus }} from <b>{{ b.quantity }}</b> unit{{ '' if b.quantity == 1 else 's' }},
+        saving ${{ '%.2f'|format(b.saving) }} at that quantity.
       </li>
       {% endfor %}
     </ul>
   </div>
   {% endif %}
 
-  {% if economics.rows %}
+  {% if rows and varied %}
   <div class="tablewrap">
   <table class="table">
     <thead><tr>
       <th class="num">If you need</th><th>Cheapest source</th>
-      <th class="num">Total</th><th class="num">Per unit you wanted</th><th>Catch</th>
+      <th class="num">Total</th><th class="num">Per unit you need</th><th>Note</th>
     </tr></thead>
     <tbody>
-      {% for r in economics.rows %}
+      {% for r in rows %}
       <tr>
-        <td class="num">{{ r.qty }}</td>
+        <td class="num">{{ '{:,}'.format(r.qty) }}</td>
         <td>{{ r.site }}
-          {% if r.is_baseline %}<span class="tag tag-quiet">US retail</span>{% endif %}
-          {% if r.needs_agent %}<span class="tag tag-warn">agent</span>{% endif %}
+          {% if r.is_baseline %}<span class="muted small">US retail</span>{% endif %}
+          {% if r.needs_agent %}<span class="muted small">via agent</span>{% endif %}
         </td>
-        <td class="num">${{ '%.2f'|format(r.landed) }}</td>
+        <td class="num">${{ '{:,.2f}'.format(r.landed) }}</td>
         <td class="num">${{ '%.2f'|format(r.effective_unit) }}</td>
-        <td class="small muted">
-          {% if r.overage %}buys {{ r.overage }} more than you need{% endif %}
-        </td>
+        <td class="small muted">{% if r.overage %}buys {{ r.overage }} more than you need{% endif %}</td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
   </div>
+  {% elif rows %}
+  <div class="box-body muted">
+    {{ rows[0].site }}{% if rows[0].needs_agent %} (via agent){% endif %} is cheapest at every
+    quantity from {{ rows[0].qty }} to {{ '{:,}'.format(rows[-1].qty) }}, at
+    ${{ '%.2f'|format(rows[0].effective_unit) }} a unit.
+  </div>
   {% endif %}
 </section>
 {% endif %}
 
-{% if not duty.enabled %}
-<p class="muted small">
-  Landed costs exclude import duty and customs fees &mdash; duty estimation is not
-  configured. See <code>duty.yaml</code> to switch it on with rates you have verified.
-</p>
-{% else %}
-<p class="muted small">
-  Duty estimated from <code>duty.yaml</code>{% if duty.as_of %}, rates as of
-  {{ duty.as_of }}{% if duty.staleness_days and duty.staleness_days > 180 %}
-  <span class="tag tag-warn">{{ duty.staleness_days }} days old</span>{% endif %}{% endif %}.
-  Estimates only, not a customs ruling; brokerage and processing fees are excluded.
-</p>
-{% endif %}
-
-{% if offers|length > 1 %}
-<section>
-  <h2 class="section-head">Merge into another product
-    <small>the matcher is conservative, so real duplicates sometimes survive it</small></h2>
-  <div class="panel">
-    <form method="post" action="/admin/merge" class="imgform">
-      <input type="hidden" name="source_slug" value="{{ product.slug }}">
-      <input type="text" name="target_slug" placeholder="target product slug"
-             style="flex:1;min-width:260px">
-      <button class="btn" type="submit">Merge this product into that one</button>
-    </form>
-    <p class="muted small" style="margin-bottom:0">
-      Every listing here moves to the target and this page is removed. Admin only.
-    </p>
-  </div>
-</section>
-{% endif %}
-
 {% if product.specs %}
-<section>
-  <h2 class="section-head">Specifications
-    <small>merged from all {{ product.offer_count }} listings, translated to English</small></h2>
+<section class="box">
+  <div class="box-head">
+    <h2>Specifications</h2>
+    <small>merged from {{ product.offer_count }} listing{{ '' if product.offer_count == 1 else 's' }}, in English</small>
+  </div>
   <table class="table specs">
     <tbody>
       {% for k, v in product.specs.items() %}
@@ -368,44 +359,47 @@
 </section>
 {% endif %}
 
-{% if product.description %}
-<section>
-  <h2 class="section-head">Description</h2>
-  <div class="panel prose">{{ product.description[:4000] }}</div>
+{% set desc = product.description or '' %}
+{% if '<' in desc %}{% set desc = desc|striptags %}{% endif %}
+{% if desc|trim|length > 20 %}
+<section class="box">
+  <div class="box-head"><h2>Description</h2></div>
+  <div class="box-body prose">{{ desc[:4000]|trim }}</div>
 </section>
 {% endif %}
 
 {% if history|length > 1 %}
-<section>
-  <h2 class="section-head">Lowest price over time</h2>
-  <div class="panel">
-    <svg id="chart" viewBox="0 0 720 180" preserveAspectRatio="none" class="sparkline"></svg>
-    <div class="muted small" id="chart-range"></div>
+<section class="box">
+  <div class="box-head"><h2>Lowest price over time</h2><small id="chart-range"></small></div>
+  <div class="box-body">
+    <svg id="chart" viewBox="0 0 720 96" preserveAspectRatio="none" class="sparkline"></svg>
   </div>
 </section>
 {% endif %}
 
-<section id="watch">
-  <h2 class="section-head">Watch this price
-    <small>alerts when it drops, checked after every crawl</small></h2>
+<section class="box" id="watch">
+  <div class="box-head">
+    <h2>Watch this price</h2>
+    <small>checked after every crawl</small>
+  </div>
 
   {% if watches %}
-  <div class="panel watch-existing">
+  <div class="box-body box-rule watch-existing">
     {% for w in watches %}
     <div class="watch-row">
       <div>
         {% if w.on_new_site and not w.target_usd %}
-          Alerting when a <b>new site</b> starts carrying this
+          Alerts when a new site starts carrying this
         {% elif w.on_restock and not w.target_usd %}
-          Alerting when this comes <b>back in stock</b>
+          Alerts when this is back in stock
         {% else %}
-          Alerting below <b>${{ '%.2f'|format(w.target_usd) }}</b>
+          Alerts below <b>${{ '%.2f'|format(w.target_usd) }}</b>
           on {{ 'landed cost' if w.use_landed else 'unit price' }}{% if w.direct_only %}, direct-shipping sites only{% endif %}
         {% endif %}
         {% if w.baseline_usd %}
-          <span class="muted small">— was ${{ '%.2f'|format(w.baseline_usd) }} when you started watching</span>
+          <span class="muted small">(was ${{ '%.2f'|format(w.baseline_usd) }} when you added it)</span>
         {% endif %}
-        {% if not w.enabled %}<span class="chip chip-quiet">paused</span>{% endif %}
+        {% if not w.enabled %}<span class="tag tag-quiet">paused</span>{% endif %}
       </div>
       <a class="btn btn-sm" href="/watches">Manage</a>
     </div>
@@ -413,45 +407,52 @@
   </div>
   {% endif %}
 
-  <form class="panel watch-form" method="post" action="/watches">
+  <form class="box-body watch-form" method="post" action="/watches">
     <input type="hidden" name="slug" value="{{ product.slug }}">
     <div class="watch-grid">
       <label>Target price (USD)
         <input type="number" name="target" step="0.01" min="0"
                placeholder="{{ '%.2f'|format(product.best_price_usd * 0.9) if product.best_price_usd else '9.99' }}">
       </label>
-      <label>Label <small class="muted">optional</small>
-        <input type="text" name="label" maxlength="120" placeholder="e.g. for the Q3 build">
+      <label>Label (optional)
+        <input type="text" name="label" maxlength="120" placeholder="e.g. Q3 build">
       </label>
-      <label class="watch-wide">Notify URL <small class="muted">optional — Slack, Discord, ntfy, Gotify, Home Assistant</small>
+      <label class="watch-wide">Notify URL (optional: Slack, Discord, ntfy, Gotify, Home Assistant)
         <input type="url" name="webhook" placeholder="https://ntfy.example.lan/sourcehub">
       </label>
     </div>
     <div class="watch-opts">
       <label><input type="checkbox" name="use_landed" value="true">
-        Compare <b>landed cost</b>, not unit price
-        <small class="muted">a unit-price alert on a 500-piece minimum fires on a number you cannot actually pay</small>
+        Compare landed cost, not unit price
+        <small class="muted">use this when the minimum order is large</small>
       </label>
       <label><input type="checkbox" name="direct_only" value="true">
-        Only sites that ship direct
-        <small class="muted">ignores listings that need a forwarding agent</small>
+        Only sites that ship to the US
       </label>
       <label><input type="checkbox" name="on_restock" value="true">
-        Also alert when it comes back in stock
-        <small class="muted">sourcing fails as often on availability as on price</small>
+        Also alert when it is back in stock
       </label>
       <label><input type="checkbox" name="on_new_site" value="true">
-        Also alert when a new site starts carrying this
-        <small class="muted">the point of comparing marketplaces at all: a second seller showing up</small>
+        Also alert when a new site starts carrying it
       </label>
     </div>
-    <button class="btn btn-primary" type="submit">Watch this price</button>
-    <p class="muted small">
-      Watches are part of the admin surface, so you will be asked for your admin
-      token if one is set.
-    </p>
+    <div class="actions">
+      <button class="btn btn-primary" type="submit">Add watch</button>
+    </div>
   </form>
 </section>
+
+{% if offers|length > 1 %}
+<details class="box admin-tools">
+  <summary class="box-head"><h2>Merge into another product</h2><small>admin</small></summary>
+  <form method="post" action="/admin/merge" class="box-body imgform">
+    <input type="hidden" name="source_slug" value="{{ product.slug }}">
+    <input type="text" name="target_slug" placeholder="Slug of the product to keep">
+    <button class="btn" type="submit">Merge</button>
+    <p class="muted small">Every listing here moves to that product and this page is removed.</p>
+  </form>
+</details>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}
@@ -468,7 +469,7 @@ document.querySelectorAll('.thumbs img').forEach(t => {
   const data = {{ history|tojson }};
   const svg = document.getElementById('chart');
   if (!svg || !data || data.length < 2) return;
-  const W = 720, H = 180, PAD = 8;
+  const W = 720, H = 96, PAD = 8;
   const prices = data.map(d => d.price);
   const lo = Math.min(...prices), hi = Math.max(...prices);
   const span = (hi - lo) || 1;

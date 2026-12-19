@@ -29,6 +29,8 @@ Two colors plus neutrals. Nothing else.
 | `--line` | `#dde1e6` | `#2a3038` | Borders and row rules. |
 | `--bg` | `#f3f4f6` | `#0f1216` | Page background. |
 | `--panel` | `#ffffff` | `#171b21` | Panels and tables. |
+| `--best` | `#eef5fd` | `#13243a` | Lowest-price row tint (a pale accent). |
+| `--quiet-bg` / `--quiet-ink` | `#eef0f3` / `#5d6673` | `#1e242c` / `#9aa4b2` | Neutral tags and image placeholders. |
 | `--head` | `#f7f8fa` | `#1c2129` | Panel header rows and table header rows. |
 
 Rules:
@@ -44,7 +46,7 @@ One pair, both from the system:
 - Text: `system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif`
 - Code, SKUs, currency codes, CLI text: `ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace`
 
-Sizes: 11 (tags only), 12, 13, 14 (body), 16, 20 (page title). Weights: 400 and 600 only; `b` and `strong` render at 600. Prices and counts use `font-variant-numeric: tabular-nums`.
+Sizes: 11 (tags only), 12, 13, 14 (body), 16, 20 (page title), 28 (the one big price on a product page). Weights: 400 and 600 only; `b` and `strong` render at 600. Prices and counts use `font-variant-numeric: tabular-nums`.
 
 ## Spacing and shape
 
@@ -75,7 +77,7 @@ Sizes: 11 (tags only), 12, 13, 14 (body), 16, 20 (page title). Weights: 400 and 
 - Primary button: `--accent` background, `--accent-ink` text. One per screen area.
 - Secondary button: `--panel` background, `--line` border, `--ink` text.
 - Labels above inputs, 12px, 600 weight, `--ink-soft`.
-- Touch targets at least 32px on desktop, 44px on narrow screens.
+- Touch targets at least 32px on desktop, 44px on narrow screens. Small buttons (`.btn-sm`) are 32px tall too; only their text is smaller.
 
 ## Tags
 
