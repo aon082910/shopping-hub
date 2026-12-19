@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Shopping Hub{% endblock %}</title>
   <link rel="stylesheet" href="/static/app.css">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📦</text></svg>">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%230b63c4'/><path d='M4 5h8M4 8h8M4 11h5' stroke='white' stroke-width='1.6'/></svg>">
 </head>
 <body>
 <header class="topbar">
   <div class="wrap topbar-inner">
-    <a class="brand" href="/"><span class="brand-mark">◈</span> Shopping Hub</a>
+    <a class="brand" href="/">Shopping Hub</a>
 
     <form class="searchbar" action="/search" method="get" autocomplete="off">
       <input type="search" name="q" value="{{ filters.q if filters else '' }}"
-             placeholder="Search every site at once — try &ldquo;esp32&rdquo; or &ldquo;led strip&rdquo;"
+             placeholder="Search all sites: product name, part number or keyword"
              id="q" list="suggestions">
       <datalist id="suggestions"></datalist>
       <button type="submit">Search</button>
@@ -49,9 +49,8 @@
 
 <footer class="footer wrap">
   <p>
-    Shopping Hub aggregates public listings from 17 marketplaces. Prices, MOQs and
-    shipping figures are captured as published by each site and may be stale or
-    incomplete — always confirm on the seller's page before ordering.
+    Prices, minimum orders and shipping are what each site showed at the last crawl.
+    Check the seller's page before you order.
   </p>
 </footer>
 

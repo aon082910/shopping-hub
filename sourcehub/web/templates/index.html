@@ -1,94 +1,147 @@
 {% extends "base.html" %}
-{% from "_card.html" import product_card %}
-{% block title %}Shopping Hub — compare 17 marketplaces{% endblock %}
+{% block title %}Shopping Hub{% endblock %}
+
+{% macro thumb(p) -%}
+  {% if p.image %}<img class="thumb" src="{{ p.image }}" alt="" loading="lazy">
+  {% else %}<span class="thumb thumb-none"></span>{% endif %}
+{%- endmacro %}
+
+{% macro money(v) -%}
+  {% if v %}${{ '%.2f'|format(v) }}{% else %}<span class="dash">&mdash;</span>{% endif %}
+{%- endmacro %}
+
+{% macro site_or_dash(name) -%}
+  {% if name %}{{ name }}{% else %}<span class="dash">&mdash;</span>{% endif %}
+{%- endmacro %}
 
 {% block content %}
-<section class="hero">
-  <h1>One product page. Every marketplace's price.</h1>
-  <p class="lede">
-    AliExpress, Alibaba, 1688, Taobao, Tmall, DHgate, Chinavasion, Global Sources,
-    Made-in-China, GearBest, Banggood, Geekbuying, LCSC and Octopart, plus eBay and
-    Best Buy as US retail baselines — matched into single items, translated to
-    English, with minimum order quantities and disclosed shipping shown side by side.
+{% set live_sites = sites|selectattr('offers')|list %}
+<div class="pagehead">
+  <h1>Catalog</h1>
+  <p class="summary-line">
+    <b>{{ '{:,}'.format(stats.products) }}</b> products
+    &middot; <b>{{ '{:,}'.format(stats.offers) }}</b> listings
+    from <b>{{ live_sites|length }}</b> of {{ sites|length }} sources
+    &middot; <b>{{ '{:,}'.format(stats.multi_site) }}</b> found on more than one site
   </p>
-  <div class="statrow">
-    <div class="stat"><b>{{ '{:,}'.format(stats.products) }}</b><span>products</span></div>
-    <div class="stat"><b>{{ '{:,}'.format(stats.offers) }}</b><span>listings</span></div>
-    <div class="stat"><b>{{ '{:,}'.format(stats.multi_site) }}</b><span>multi-site matches</span></div>
-    <div class="stat"><b>{{ '{:,}'.format(stats.images) }}</b><span>images</span></div>
-  </div>
-</section>
+</div>
 
-{% if stats.products == 0 %}
-<section class="panel empty-state">
-  <h2>The catalog is empty</h2>
-  <p>Run a crawl to populate it:</p>
-  <pre><code>python -m sourcehub.cli crawl --sites aliexpress,dhgate,banggood --keyword "usb c hub" --pages 2</code></pre>
-  <p class="muted">
-    Start with the three sites above — they need no login. 1688, Taobao and Tmall
-    require a one-time browser login first (<code>python -m sourcehub.cli browser-login --site taobao</code>).
-  </p>
-</section>
-{% endif %}
+<div class="home">
+  <div class="home-main">
 
-<section>
-  <h2 class="section-head">Browse by category</h2>
-  <div class="catgrid">
-    {% for c in categories %}
-    <div class="catcard">
-      <a class="catcard-head" href="/category/{{ c.path }}">
-        <span class="cat-name">{{ c.name }}</span>
-        <span class="count">{{ '{:,}'.format(c.count) }}</span>
-      </a>
-      <div class="catcard-subs">
-        {% for sub in c.children %}
-          <a href="/category/{{ sub.path }}">{{ sub.name }}{% if sub.count %} <i>{{ sub.count }}</i>{% endif %}</a>
-        {% endfor %}
+    {% if stats.products == 0 %}
+    <section class="box">
+      <div class="box-head"><h2>No products yet</h2></div>
+      <div class="box-body">
+        <p>The catalog fills up as sites are crawled. Start a crawl from
+          <a href="/admin">Admin</a> under Sources, or search above and
+          Shopping Hub looks the term up live.</p>
       </div>
-    </div>
-    {% endfor %}
-  </div>
-</section>
+    </section>
+    {% endif %}
 
-{% if most_compared %}
-<section>
-  <h2 class="section-head">Best cross-site comparisons
-    <small>found on more than one marketplace</small></h2>
-  <div class="grid">
-    {% for p in most_compared %}{{ product_card(p) }}{% endfor %}
-  </div>
-</section>
-{% endif %}
+    {% if most_compared %}
+    <section class="box">
+      <div class="box-head">
+        <h2>Matched across sites</h2>
+        <small>same item on more than one marketplace</small>
+      </div>
+      <div class="tablewrap">
+        <table class="table">
+          <thead><tr>
+            <th class="t-thumb"></th><th>Product</th><th class="num">Sites</th>
+            <th class="num">Lowest</th><th class="num hide-sm">Highest</th><th class="hide-sm">Lowest at</th>
+          </tr></thead>
+          <tbody>
+            {% for p in most_compared %}
+            <tr>
+              <td class="t-thumb">{{ thumb(p) }}</td>
+              <td><a class="t-title" href="/product/{{ p.slug }}">{{ p.title }}</a></td>
+              <td class="num">{{ p.site_count }}</td>
+              <td class="num"><b>{{ money(p.best_price_usd) }}</b></td>
+              <td class="num hide-sm">{{ money(p.max_price_usd) }}</td>
+              <td class="hide-sm">{{ site_or_dash(p.best_site) }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    {% endif %}
 
-{% if newest %}
-<section>
-  <h2 class="section-head">Newly listed</h2>
-  <div class="grid">
-    {% for p in newest %}{{ product_card(p) }}{% endfor %}
-  </div>
-</section>
-{% endif %}
+    {% if newest %}
+    <section class="box">
+      <div class="box-head">
+        <h2>Newest listings</h2>
+        <small>last {{ newest|length }} added</small>
+      </div>
+      <div class="tablewrap">
+        <table class="table">
+          <thead><tr>
+            <th class="t-thumb"></th><th>Product</th><th class="hide-sm">Category</th>
+            <th class="num">Lowest</th><th class="num">Min. order</th><th class="hide-sm">Site</th>
+          </tr></thead>
+          <tbody>
+            {% for p in newest %}
+            <tr>
+              <td class="t-thumb">{{ thumb(p) }}</td>
+              <td><a class="t-title" href="/product/{{ p.slug }}">{{ p.title }}</a></td>
+              <td class="hide-sm">{% if p.category_path %}<a href="/category/{{ p.category_path }}">{{ p.category }}</a>{% else %}<span class="dash">&mdash;</span>{% endif %}</td>
+              <td class="num"><b>{{ money(p.best_price_usd) }}</b></td>
+              <td class="num">{{ p.min_moq or 1 }}</td>
+              <td class="hide-sm">{{ site_or_dash(p.best_site) }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    {% endif %}
 
-<section class="panel">
-  <h2 class="section-head">Sources</h2>
-  <table class="table">
-    <thead><tr><th>Marketplace</th><th>Listings</th><th>Currency</th><th>Ordering</th></tr></thead>
-    <tbody>
-      {% for s in sites %}
-      <tr>
-        <td>{{ s.name }}</td>
-        <td class="num">{{ '{:,}'.format(s.offers) }}</td>
-        <td>{{ s.currency }}</td>
-        <td>
-          {% if s.needs_agent %}
-            <span class="tag tag-warn">forwarding agent required</span>
-          {% else %}
-            <span class="tag tag-ok">ships to US directly</span>
-          {% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</section>
+  </div>
+
+  <aside class="home-side">
+
+    <section class="box">
+      <div class="box-head"><h2>Categories</h2><small>{{ categories|length }}</small></div>
+      <ul class="catlist">
+        {% for c in categories %}
+        <li>
+          <details>
+            <summary>
+              <a href="/category/{{ c.path }}">{{ c.name }}</a>
+              <span class="count">{{ '{:,}'.format(c.count) }}</span>
+            </summary>
+            <ul class="subs">
+              {% for sub in c.children %}
+              <li><a href="/category/{{ sub.path }}">{{ sub.name }}</a>{% if sub.count %} <span class="count">{{ sub.count }}</span>{% endif %}</li>
+              {% endfor %}
+            </ul>
+          </details>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <section class="box">
+      <div class="box-head"><h2>Sources</h2></div>
+      <table class="table">
+        <thead><tr><th>Site</th><th>Currency</th><th class="num">Listings</th></tr></thead>
+        <tbody>
+          {% for s in sites %}
+          <tr{% if not s.offers %} class="row-off"{% endif %}>
+            <td>
+              {{ s.name }}
+              {% if s.needs_agent %}<span class="tag tag-warn" title="Does not ship to the US. Order through a forwarding agent.">agent needed</span>{% endif %}
+            </td>
+            <td class="mono">{{ s.currency }}</td>
+            <td class="num">{{ '{:,}'.format(s.offers) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+
+  </aside>
+</div>
 {% endblock %}
