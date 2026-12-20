@@ -399,6 +399,10 @@ details.box:not([open]) > summary { border-bottom: 0; border-radius: var(--radiu
 .run-error { max-width: 320px; white-space: normal; margin-top: 4px; }
 .signals { max-width: 240px; }
 .show-sm { display: none; }
+.btn-row { display: flex; gap: 4px; justify-content: flex-end; }
+.btn-row form { margin: 0; }
+.help-list { margin: 0; padding: 12px 16px 12px 32px; }
+.help-list li + li { margin-top: 8px; }
 @media (max-width: 760px) {
   /* Review rows stack: score, incoming listing, existing product, buttons. */
   .stack-sm thead { display: none; }
@@ -407,6 +411,7 @@ details.box:not([open]) > summary { border-bottom: 0; border-radius: var(--radiu
   .stack-sm td.hide-sm { display: none; }
   .stack-sm .cell-action { width: auto; text-align: left; }
   .stack-sm .order-cell { flex-direction: row; }
+  .stack-sm .btn-row { justify-content: flex-start; }
   .stack-sm td.num, .stack-sm .score-cell { text-align: left; }
   .show-sm { display: inline; }
 }
