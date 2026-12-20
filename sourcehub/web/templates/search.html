@@ -1,64 +1,84 @@
 {% extends "base.html" %}
-{% from "_card.html" import product_card %}
 {% block title %}{{ heading }} — Shopping Hub{% endblock %}
+
+{% macro thumb(p) -%}
+  {% if p.image %}<img class="thumb" src="{{ p.image }}" alt="" loading="lazy">
+  {% else %}<span class="thumb thumb-none"></span>{% endif %}
+{%- endmacro %}
+
+{% macro money(v) -%}
+  {% if v %}${{ '{:,.2f}'.format(v) }}{% else %}<span class="dash" title="No price listed">&mdash;</span>{% endif %}
+{%- endmacro %}
+
+{% set sort_names = {
+  'relevance': 'relevance', 'price_asc': 'price, low to high', 'price_desc': 'price, high to low',
+  'savings': 'biggest price spread', 'sites': 'most sites compared', 'newest': 'newest'} %}
+{% set reset_url = '/category/' + category.path if category else ('/search?q=' + q|urlencode if q else '/search') %}
+{% set filtered = filters.site or filters.min_price or filters.max_price or filters.max_moq
+                  or filters.direct_only or filters.brand %}
 
 {% block content %}
 {% if category %}
-<nav class="crumbs">
+<nav class="crumbs" aria-label="Breadcrumb">
   <a href="/">Home</a>
   {% for a in category.ancestors %}<span>/</span><a href="/category/{{ a.path }}">{{ a.name }}</a>{% endfor %}
   <span>/</span><b>{{ category.name }}</b>
 </nav>
 {% endif %}
 
-<div class="results-head">
+<div class="pagehead">
   <h1>{{ heading }}</h1>
-  <p class="muted">{{ '{:,}'.format(total) }} product{{ '' if total == 1 else 's' }}</p>
+  <p class="summary-line">
+    <b>{{ '{:,}'.format(total) }}</b> product{{ '' if total == 1 else 's' }}
+    {% if pages > 1 %}&middot; page {{ page }} of {{ '{:,}'.format(pages) }}{% endif %}
+    {% if filtered %}&middot; filtered &middot; <a href="{{ reset_url }}">clear filters</a>{% endif %}
+  </p>
 </div>
 
 {% if live in ("queued", "pending") %}
-<div class="live-crawl" id="live-crawl" data-q="{{ q }}" data-total="{{ total }}">
+<div class="live-crawl" id="live-crawl" data-q="{{ q }}" data-total="{{ total }}" role="status">
   <span class="spinner" aria-hidden="true"></span>
   <div>
-    <b>Searching the marketplaces for &ldquo;{{ q }}&rdquo;&hellip;</b>
-    <span class="muted">Nothing local matched, so the sites are being crawled now.
-    This takes a minute or two. Results appear here on their own.</span>
+    <b>Searching the marketplaces for &ldquo;{{ q }}&rdquo;</b>
+    <span class="muted">Few products matched here, so the sites are being searched now.
+    This takes a minute or two. New results appear on their own.</span>
   </div>
 </div>
 {% elif live == "cooldown" and total == 0 %}
-<div class="live-crawl muted">
-  These sites were already crawled for &ldquo;{{ q }}&rdquo; recently and nothing came
-  back. Try different wording, or widen the crawl in <code>config.yaml</code>.
+<div class="live-crawl" role="status">
+  <span class="muted">The marketplaces were searched for &ldquo;{{ q }}&rdquo; a short time ago and
+  returned nothing. Try other words.</span>
 </div>
 {% elif live == "busy" %}
-<div class="live-crawl muted">
-  The crawl queue is full right now &mdash; this search was not queued. Try again shortly.
+<div class="live-crawl" role="status">
+  <span class="muted">Too many marketplace searches are waiting, so this one was not started.
+  Try again in a few minutes.</span>
 </div>
 {% elif live == "throttled" %}
-<div class="live-crawl muted">
-  You have started as many background crawls as this hour allows, so
-  &ldquo;{{ q }}&rdquo; was not queued. Anything already in the catalogue is still
-  shown above. Raise <code>live_search.per_client_hourly</code> in
-  <code>config.yaml</code> if this is your own instance.
+<div class="live-crawl" role="status">
+  <span class="muted">You have started the most marketplace searches allowed this hour, so
+  &ldquo;{{ q }}&rdquo; was not searched again. Products already here are shown below.</span>
 </div>
 {% endif %}
 
 {% if category and category.children %}
-<div class="subcats">
+<nav class="subcats" aria-label="Subcategories">
   {% for sub in category.children %}
-    <a class="subcat" href="/category/{{ sub.path }}">{{ sub.name }} <i>{{ sub.count }}</i></a>
+    <a class="subcat{{ ' subcat-empty' if not sub.count }}" href="/category/{{ sub.path }}">{{ sub.name }}
+      <i>{{ '{:,}'.format(sub.count) }}</i></a>
   {% endfor %}
-</div>
+</nav>
 {% endif %}
 
 <div class="layout">
-  <aside class="sidebar">
-    <form method="get" class="filters">
+  <details class="box filters-box" open>
+    <summary class="box-head"><h2>Filters</h2>{% if filtered %}<small>on</small>{% endif %}</summary>
+    <form method="get" class="filters box-body">
       {% if q %}<input type="hidden" name="q" value="{{ q }}">{% endif %}
 
       <div class="filter-group">
-        <label>Sort</label>
-        <select name="sort" onchange="this.form.submit()">
+        <label for="f-sort">Sort</label>
+        <select id="f-sort" name="sort" onchange="this.form.submit()">
           <option value="relevance" {{ 'selected' if filters.sort == 'relevance' }}>Relevance</option>
           <option value="price_asc" {{ 'selected' if filters.sort == 'price_asc' }}>Price: low to high</option>
           <option value="price_desc" {{ 'selected' if filters.sort == 'price_desc' }}>Price: high to low</option>
@@ -69,41 +89,43 @@
       </div>
 
       <div class="filter-group">
-        <label>Marketplace</label>
-        <select name="site">
+        <label for="f-site">Marketplace</label>
+        <select id="f-site" name="site">
           <option value="">Any</option>
           {% for s in sites %}
             <option value="{{ s.key }}" {{ 'selected' if filters.site == s.key }}>
-              {{ s.name }} ({{ s.offers }})</option>
+              {{ s.name }} ({{ '{:,}'.format(s.offers) }})</option>
           {% endfor %}
         </select>
       </div>
 
       <div class="filter-group">
-        <label>Price (USD)</label>
+        <label for="f-min">Price (USD)</label>
         <div class="row2">
-          <input type="number" step="0.01" name="min_price" placeholder="min" value="{{ filters.min_price }}">
-          <input type="number" step="0.01" name="max_price" placeholder="max" value="{{ filters.max_price }}">
+          <input id="f-min" type="number" step="0.01" min="0" name="min_price" placeholder="min"
+                 aria-label="Minimum price" value="{{ filters.min_price }}">
+          <input type="number" step="0.01" min="0" name="max_price" placeholder="max"
+                 aria-label="Maximum price" value="{{ filters.max_price }}">
         </div>
       </div>
 
       <div class="filter-group">
-        <label>Max minimum order</label>
-        <input type="number" name="max_moq" placeholder="e.g. 10" value="{{ filters.max_moq }}">
+        <label for="f-moq">Largest minimum order</label>
+        <input id="f-moq" type="number" min="1" name="max_moq" placeholder="e.g. 10" value="{{ filters.max_moq }}">
         <small class="muted">Hides wholesale lots bigger than this.</small>
       </div>
 
       <div class="filter-group">
         <label class="checkline">
           <input type="checkbox" name="direct_only" value="1" {{ 'checked' if filters.direct_only }}>
-          Ships to US without an agent
+          Ships to the US without an agent
         </label>
       </div>
 
       {% if facets and facets.brands %}
       <div class="filter-group">
-        <label>Brand</label>
-        <select name="brand">
+        <label for="f-brand">Brand</label>
+        <select id="f-brand" name="brand">
           <option value="">Any</option>
           {% for b in facets.brands %}
             <option value="{{ b.name }}" {{ 'selected' if filters.brand == b.name }}>
@@ -113,19 +135,26 @@
       </div>
       {% endif %}
 
-      <button class="btn" type="submit">Apply filters</button>
-      <a class="btn btn-quiet" href="{{ '/category/' + category.path if category else '/search?q=' + q }}">Reset</a>
+      <div class="filter-actions">
+        <button class="btn btn-primary" type="submit">Apply filters</button>
+        {% if filtered %}<a href="{{ reset_url }}">Clear</a>{% endif %}
+      </div>
     </form>
-  </aside>
+  </details>
 
-  <div class="results">
-    {% if facets and (facets.sites or facets.prices) %}
-    <div class="facets">
+  <section class="box results">
+    <div class="box-head">
+      <h2>Products</h2>
+      <small>sorted by {{ sort_names.get(filters.sort, filters.sort) }}</small>
+    </div>
+
+    {% if products and facets and (facets.sites or facets.prices) %}
+    <div class="facets box-rule">
       {% if facets.prices %}
       <div class="facetrow">
         <span class="facetlab">Price</span>
         {% for b in facets.prices %}
-          <a class="facet" href="?{{ 'q=' + q + '&' if q }}min_price={{ b.min or '' }}&max_price={{ b.max or '' }}{{ '&brand=' + filters.brand if filters.brand }}">{{ b.label }} <i>{{ b.count }}</i></a>
+          <a class="facet" href="?{{ 'q=' + q|urlencode + '&' if q }}min_price={{ b.min or '' }}&max_price={{ b.max or '' }}{{ '&brand=' + filters.brand|urlencode if filters.brand }}">{{ b.label }} <i>{{ b.count }}</i></a>
         {% endfor %}
       </div>
       {% endif %}
@@ -133,41 +162,81 @@
       <div class="facetrow">
         <span class="facetlab">Sold on</span>
         {% for st in facets.sites %}
-          <a class="facet {{ 'facet-on' if filters.site == st.key }}"
-             href="?{{ 'q=' + q + '&' if q }}site={{ st.key }}">{{ st.name }} <i>{{ st.count }}</i></a>
+          <a class="facet{{ ' facet-on' if filters.site == st.key }}"
+             href="?{{ 'q=' + q|urlencode + '&' if q }}site={{ st.key }}"
+             {% if filters.site == st.key %}aria-current="true"{% endif %}>{{ st.name }} <i>{{ st.count }}</i></a>
         {% endfor %}
       </div>
       {% endif %}
+      <p class="facet-note">Counts are for the products on this page.</p>
     </div>
     {% endif %}
-    {% if products %}
-      <div class="grid">
-        {% for p in products %}{{ product_card(p) }}{% endfor %}
-      </div>
 
-      {% if pages > 1 %}
-      <nav class="pager">
-        {% set base = request.url.remove_query_params('page') %}
-        {% if page > 1 %}<a href="{{ base }}{{ '&' if '?' in base|string else '?' }}page={{ page - 1 }}">← Prev</a>{% endif %}
-        <span>Page {{ page }} of {{ pages }}</span>
-        {% if page < pages %}<a href="{{ base }}{{ '&' if '?' in base|string else '?' }}page={{ page + 1 }}">Next →</a>{% endif %}
-      </nav>
-      {% endif %}
-    {% else %}
-      <div class="panel empty-state">
-        <h2>Nothing matched</h2>
-        <p class="muted">
-          Either the filters are too tight, or the catalog hasn't been crawled for this
-          term yet. To fetch it now:
-        </p>
-        <pre><code>python -m sourcehub.cli crawl --keyword "{{ q or 'your search' }}" --pages 2</code></pre>
-      </div>
+    {% if products %}
+    <div class="tablewrap">
+    <table class="table">
+      <thead><tr>
+        <th class="t-thumb"></th><th>Product</th><th class="num">Sites</th>
+        <th class="num">Lowest</th><th class="num hide-sm">Highest</th>
+        <th class="num hide-sm">Min. order</th><th class="hide-sm">Lowest at</th>
+      </tr></thead>
+      <tbody>
+        {% for p in products %}
+        <tr>
+          <td class="t-thumb">{{ thumb(p) }}</td>
+          <td>
+            <a class="t-title" href="/product/{{ p.slug }}">{{ p.title }}</a>
+            {% if p.brand or (p.category and not category) %}
+            <div class="native">{{ p.brand or '' }}{{ ' · ' if p.brand and p.category and not category }}{{ p.category if not category else '' }}</div>
+            {% endif %}
+          </td>
+          <td class="num">{{ p.site_count }}</td>
+          <td class="num"><b>{{ money(p.best_price_usd) }}</b></td>
+          <td class="num hide-sm">{% if p.max_price_usd and p.best_price_usd and p.max_price_usd > p.best_price_usd %}{{ money(p.max_price_usd) }}{% else %}<span class="dash">&mdash;</span>{% endif %}</td>
+          <td class="num hide-sm">{{ '{:,}'.format(p.min_moq or 1) }}</td>
+          <td class="hide-sm">{% if p.best_site %}{{ p.best_site }}{% else %}<span class="dash">&mdash;</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+
+    {% if pages > 1 %}
+    {% set base = request.url.remove_query_params('page') %}
+    {% set joiner = '&' if '?' in base|string else '?' %}
+    <nav class="box-foot pager" aria-label="Pages">
+      {% if page > 1 %}<a href="{{ base }}{{ joiner }}page={{ page - 1 }}">Previous</a>{% else %}<span class="dash">Previous</span>{% endif %}
+      <span>Page {{ page }} of {{ '{:,}'.format(pages) }}</span>
+      {% if page < pages %}<a href="{{ base }}{{ joiner }}page={{ page + 1 }}">Next</a>{% else %}<span class="dash">Next</span>{% endif %}
+    </nav>
     {% endif %}
-  </div>
+
+    {% else %}
+    <div class="box-body">
+      <p><b>No products match.</b></p>
+      {% if filtered %}
+      <p class="muted">The filters may be too narrow. <a href="{{ reset_url }}">Clear the filters</a> to see everything{{ ' for this search' if q }}.</p>
+      {% elif live in ("queued", "pending") %}
+      <p class="muted">The marketplaces are being searched now. Results appear here when they arrive.</p>
+      {% elif q %}
+      <p class="muted">Try fewer or other words, or check the spelling.</p>
+      {% else %}
+      <p class="muted">This list is empty until the marketplaces are crawled. An admin can start a crawl from the Admin page.</p>
+      {% endif %}
+    </div>
+    {% endif %}
+  </section>
 </div>
 {% endblock %}
 
 {% block scripts %}
+<script>
+// On narrow screens start with the filters folded, so the results come first.
+(function () {
+  var f = document.querySelector(".filters-box");
+  if (f && window.matchMedia("(max-width: 860px)").matches) f.removeAttribute("open");
+})();
+</script>
 {% if live in ("queued", "pending") %}
 <script>
 // Poll while a background crawl runs. Reload only when the result count actually
@@ -186,11 +255,7 @@
         if (!s.active) {
           clearInterval(timer);
           var m = el.querySelector(".muted");
-          if (m) {
-            m.textContent = s.total > before
-              ? "Done."
-              : "Finished, but nothing new was found for this search.";
-          }
+          if (m) m.textContent = "Finished. Nothing new was found for this search.";
           var sp = el.querySelector(".spinner");
           if (sp) sp.remove();
         }

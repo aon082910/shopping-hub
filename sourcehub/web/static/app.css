@@ -171,12 +171,9 @@ a.t-title:hover { color: var(--accent); }
 .catlist .subs a { color: var(--ink-soft); }
 .catlist .subs a:hover { color: var(--accent); }
 
-.subcats { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 24px; }
-.subcat {
-  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
-  padding: 4px 12px; font-size: 13px; color: var(--ink);
-}
-.subcat i { font-style: normal; color: var(--ink-soft); font-size: 12px; }
+.subcats { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 16px; font-size: 13px; }
+.subcat i { font-style: normal; color: var(--ink-soft); font-size: 12px; font-variant-numeric: tabular-nums; }
+.subcat-empty { color: var(--ink-soft); }
 
 /* ------------------------------------------------------------------- cards */
 /* Product tiles on search and image search. A photo grid is the one place a tile fits. */
@@ -222,12 +219,13 @@ a.t-title:hover { color: var(--accent); }
 .chip-quiet { opacity: .85; }
 
 /* ----------------------------------------------------------------- layout */
-.layout { display: grid; grid-template-columns: 232px 1fr; gap: 24px; align-items: start; }
-@media (max-width: 860px) { .layout { grid-template-columns: 1fr; } }
-.sidebar {
-  background: var(--panel); border: 1px solid var(--line);
-  border-radius: var(--radius); padding: 16px; position: sticky; top: 68px;
-}
+.layout { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 24px; align-items: start; }
+@media (max-width: 860px) { .layout { grid-template-columns: minmax(0, 1fr); gap: 16px; } }
+.filters-box > summary { display: flex; }
+.filters-box > summary::after { content: "Hide"; margin-left: auto; font-size: 12px; color: var(--accent); }
+.filters-box:not([open]) > summary::after { content: "Show"; }
+.filter-actions { display: flex; align-items: center; gap: 16px; font-size: 13px; }
+.filter-actions .btn { flex: 1; }
 .filters { display: flex; flex-direction: column; gap: 16px; }
 .filter-group { display: flex; flex-direction: column; gap: 4px; }
 .filter-group label { font-size: 12px; font-weight: 600; color: var(--ink-soft); }
@@ -244,6 +242,7 @@ a.t-title:hover { color: var(--accent); }
 .crumbs { display: flex; gap: 8px; font-size: 13px; color: var(--ink-soft); padding: 16px 0 0; flex-wrap: wrap; }
 
 .pager { display: flex; gap: 16px; align-items: center; justify-content: center; margin: 32px 0; }
+.box-foot.pager { margin: 0; justify-content: space-between; font-variant-numeric: tabular-nums; }
 
 /* ------------------------------------------------------------------ panels */
 .panel {
@@ -459,13 +458,15 @@ details.box:not([open]) > summary { border-bottom: 0; border-radius: var(--radiu
 
 /* ----------------------------------------------------------------- facets */
 .facets { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+.box .facets { margin: 0; padding: 12px; }
+.facet-note { margin: 0; font-size: 12px; color: var(--ink-soft); }
 .facetrow { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .facetlab { font-size: 12px; font-weight: 600; color: var(--ink-soft); min-width: 64px; }
 .facet {
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
   padding: 4px 8px; font-size: 12px; color: var(--ink);
 }
-.facet i { font-style: normal; color: var(--ink-soft); font-size: 11px; }
+.facet i { font-style: normal; color: var(--ink-soft); font-size: 12px; }
 .facet-on { border-color: var(--accent); color: var(--accent); }
 
 /* --- live search: background crawl banner ------------------------------- */
@@ -528,4 +529,8 @@ details.box:not([open]) > summary { border-bottom: 0; border-radius: var(--radiu
   .checkline input { width: 20px; height: 20px; }
   .box-head { flex-wrap: wrap; row-gap: 2px; }
   .box-head h2 { white-space: nowrap; }
+  .facet { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 12px; }
+  .filters-box > summary { min-height: 44px; align-items: center; }
+  .subcat { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; }
+  .box-foot.pager a { display: inline-flex; align-items: center; min-height: 44px; }
 }
