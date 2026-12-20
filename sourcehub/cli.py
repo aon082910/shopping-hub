@@ -1085,14 +1085,21 @@ def cmd_rebuild_products(args) -> int:
     (such as clearing a price when every listing loses its price) reaches existing
     products only after their next crawl. This applies it to all of them now.
     Batched, with a commit per batch, so a running server is never locked out for
-    long.
+    long. Only products whose searchable fields changed are re-indexed: each FTS
+    refresh costs a scan of the index table, and on a full catalog that was two
+    thirds of the run. `reindex` still rebuilds the whole index.
     """
     from .pipeline.matching import rebuild_product
 
     def rollup(p: CanonicalProduct) -> tuple:
         return (p.best_price_usd, p.max_price_usd, p.best_price_site_id, p.is_active)
 
-    total = changed = prices = activated = deactivated = 0
+    def searchable(p: CanonicalProduct) -> tuple:
+        # What rebuild_product can change among the fields index_product reads.
+        # Listing titles and the category are not touched by a rebuild.
+        return (p.title_en, p.brand, p.model, p.mpn, p.gtin, p.specs)
+
+    total = changed = prices = activated = deactivated = reindexed = 0
     last_id = 0
     while True:
         with session_scope() as session:
@@ -1106,6 +1113,7 @@ def cmd_rebuild_products(args) -> int:
                 break
             for product in batch:
                 before = rollup(product)
+                before_search = searchable(product)
                 rebuild_product(session, product)
                 after = rollup(product)
                 if before != after:
@@ -1116,8 +1124,9 @@ def cmd_rebuild_products(args) -> int:
                         activated += 1
                     elif before[3] and not after[3]:
                         deactivated += 1
-                if not args.dry_run:
+                if not args.dry_run and searchable(product) != before_search:
                     index_product(session, product)
+                    reindexed += 1
             total += len(batch)
             last_id = batch[-1].id
             if args.dry_run:
@@ -1134,7 +1143,8 @@ def cmd_rebuild_products(args) -> int:
     if args.dry_run:
         print("Dry run: nothing was saved.")
     else:
-        print("Saved. Specs, titles, search index and category counts were refreshed too.")
+        print(f"Saved. Re-indexed {reindexed} products whose title, specs or identifiers "
+              "changed; category counts refreshed.")
     return 0
 
 
