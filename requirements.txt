@@ -13,9 +13,11 @@ uvicorn[standard]>=0.30
 jinja2>=3.1
 python-multipart>=0.0.9
 
-# --- sign-in (vendored sourcehub/aon_signin, AoN Sign-In Spec 1.0.2) ---
+# --- sign-in (vendored sourcehub/aon_signin, AoN Sign-In Spec 2.0.1) ---
 argon2-cffi>=23.1       # argon2id password hashes
 bcrypt>=4.1             # verifies older bcrypt hashes so they can be re-hashed
+cryptography>=42        # seals the authenticator secret (AES-256-GCM, S-2FA-2)
+segno>=1.6              # QR code for the authenticator app, as an inline image
 
 # --- fetching ---
 httpx[http2]>=0.27

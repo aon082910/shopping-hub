@@ -30,10 +30,15 @@ Open `http://127.0.0.1:8000`. There's a `docker-compose.yml` in the repo too.
 | `TRUSTED_PROXIES` | empty | IPs or CIDRs of reverse proxies whose forwarding headers are believed. Leave empty behind a Cloudflare tunnel |
 | `CORS_ORIGINS` | empty | Other full origins (`https://host`) allowed to send signed-in writes. Rarely needed |
 | `SOURCEHUB_PROXY` | none | Optional residential proxy for heavy crawling |
+| `OIDC_ISSUER` | empty | Single sign-on provider address (for example `https://auth.example.com`). Single sign-on stays off until this, `OIDC_CLIENT_ID` and `OIDC_REDIRECT_URL` are set |
+| `OIDC_CLIENT_ID` | empty | This app's client ID at the provider (one client per app) |
+| `OIDC_CLIENT_SECRET` | empty | The client's secret. Set it in the container template, never in a file in the repo |
+| `OIDC_REDIRECT_URL` | empty | `https://<your address>/auth/oidc/callback`, as registered at the provider |
+| `OIDC_PROVIDER_2FA` | `false` | `true` only when the provider's client always asks for its own second factor (Authelia `two_factor`); then a single sign-on skips Shopping Hub's code |
 
 ## Sign in
 
-Every page needs a signed-in session (the AoN Sign-In Spec 2.0.1, vendored in `sourcehub/aon_signin/`; the optional second step and single sign-on are not in this app yet). No password ships with the app.
+Every page needs a signed-in session (the AoN Sign-In Spec 2.0.1, vendored in `sourcehub/aon_signin/`; the second step and single sign-on are in `sourcehub/signin2.py`). No password ships with the app.
 
 1. Start the container and open its log (`docker logs shopping-hub`, or on Unraid Docker > shopping-hub > Logs). It prints a setup code like `ABCD-EFGH-JKMN-PQRS`.
 2. Open Shopping Hub **from your home network** (first login is refused through the internet or a tunnel). You land on **First login**.
@@ -48,6 +53,12 @@ docker exec -u 99:100 shopping-hub python -m sourcehub.cli reset-password
 On a plain checkout, run `python -m sourcehub.cli reset-password` while the server runs, and read the code in the server's console.
 
 Sessions last 30 days. Change the password or sign out on the **Account** page; a password change signs out every other browser. Ten wrong passwords in 15 minutes block that address and name for the rest of the window.
+
+**Second step (optional).** On **Account > Sign-in security**, turn on a code from an authenticator app (Aegis, 2FAS, Google Authenticator, 1Password). You get 10 backup codes, shown once; each works once in place of a code. After that, a right password asks for the code before you are signed in, and wrong codes count toward the same 10-tries limit. Turning it off or making new backup codes needs the password and a code. The secret is encrypted with the key file `signin.key` next to the database (`/config/db/signin.key`): back it up together with the database. Without it, sign in with a backup code and set the second step up again, or run `reset-password`.
+
+**Single sign-on (optional, off by default).** Set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_REDIRECT_URL` (make a client for Shopping Hub at your provider, for example Authelia, with the callback `/auth/oidc/callback`). Single sign-on never makes accounts: sign in with your password, turn the second step on, then link it on **Sign-in security** with your password and a current authenticator code. After that **Sign in with single sign-on** works; Shopping Hub still asks for its own code unless `OIDC_PROVIDER_2FA=true`.
+
+`reset-password` also removes the second step, the backup codes and the single sign-on link.
 
 Scripts that used the JSON API without signing in now get `401`. The old `SOURCEHUB_ADMIN_TOKEN` is ignored (the log says so); remove it.
 
