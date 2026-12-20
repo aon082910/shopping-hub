@@ -3,7 +3,8 @@
 rebuild_product runs only when a listing is ingested, so products whose rollups went
 stale (for example a lowest price kept after every listing lost its price, fixed in
 1.2.8) stay wrong until their next crawl. The command fixes all of them at once.
-Batches commit one by one; --dry-run reports without saving.
+Batches commit one by one; --dry-run reports without saving. Only products whose
+searchable fields changed are re-indexed.
 """
 
 from __future__ import annotations
@@ -117,6 +118,10 @@ def main() -> int:
     check("exit code", code, 0)
     check("report", out.startswith("Checked 6 products; 4 had a stale price or status"), True)
     check("says saved", "Saved." in out, True)
+    # Titles move to the listings' English title on five products ("gone" has no
+    # active listing, so its rebuild stops early and its title stays).
+    check("re-indexes only products whose searchable fields changed",
+          "Re-indexed 5 products" in out, True)
     check("lost price cleared", state(ids["lost-price"]), (None, None, None, True))
     check("moved price follows listings", state(ids["moved-price"]), (8.0, 12.0, b_id, True))
     check("no active listing: inactive, rollup cleared", state(ids["gone"]), (None, None, None, False))
@@ -132,6 +137,7 @@ def main() -> int:
     print("second run finds nothing to do")
     code, out = run()
     check("idempotent", "6 products; 0 had a stale" in out, True)
+    check("nothing changed, nothing re-indexed", "Re-indexed 0 products" in out, True)
 
     if FAILS:
         print(f"\n{len(FAILS)} check(s) failed")
