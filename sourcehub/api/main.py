@@ -967,7 +967,11 @@ def supplier_page(request: Request, supplier_id: int, session: Session = Depends
             seen.add(o.canonical_id)
             p = session.get(CanonicalProduct, o.canonical_id)
             if p is not None and p.is_active:
-                products.append(product_card(session, p))
+                card = product_card(session, p)
+                # Offers come cheapest first, so this is the supplier's own lowest listing.
+                card["their_price_usd"] = o.price_usd
+                card["their_moq"] = o.moq
+                products.append(card)
 
     return templates.TemplateResponse(
         request, "supplier.html",
@@ -987,6 +991,7 @@ def supplier_page(request: Request, supplier_id: int, session: Session = Depends
                 "first_seen": supplier.first_seen,
             },
             "products": products,
+            "capped": len(offers) == 200,
         },
     )
 

@@ -1,37 +1,92 @@
 {% extends "base.html" %}
-{% from "_card.html" import product_card %}
 {% block title %}{{ supplier.name }} — Shopping Hub{% endblock %}
 
+{% macro thumb(p) -%}
+  {% if p.image %}<img class="thumb" src="{{ p.image }}" alt="" loading="lazy">
+  {% else %}<span class="thumb thumb-none"></span>{% endif %}
+{%- endmacro %}
+
+{% macro money(v) -%}
+  {% if v %}${{ '{:,.2f}'.format(v) }}{% else %}<span class="dash" title="No price listed">&mdash;</span>{% endif %}
+{%- endmacro %}
+
+{% macro or_dash(v) -%}
+  {% if v %}{{ v }}{% else %}<span class="dash">&mdash;</span>{% endif %}
+{%- endmacro %}
+
 {% block content %}
-<nav class="crumbs"><a href="/">Home</a><span>/</span><b>Supplier</b></nav>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a><span>/</span><b>Supplier</b></nav>
 
-<div class="results-head"><h1>{{ supplier.name }}</h1></div>
+<div class="pagehead">
+  <h1>{{ supplier.name }}</h1>
+  <p class="summary-line">
+    <b>{{ '{:,}'.format(products|length) }}</b> product{{ '' if products|length == 1 else 's' }}
+    {% if supplier.site %}&middot; sells on {{ supplier.site }}{% endif %}
+  </p>
+</div>
 
-<div class="panel">
-  <div class="idline">
-    <span><b>Marketplace</b> {{ supplier.site }}</span>
-    {% if supplier.years %}<span><b>Years active</b> {{ supplier.years }}</span>{% endif %}
-    {% if supplier.rating %}<span><b>Rating</b> ★ {{ '%.1f'|format(supplier.rating) }}</span>{% endif %}
-    {% if supplier.country %}<span><b>Ships from</b> {{ supplier.country }}</span>{% endif %}
-    <span><b>Listings</b> {{ supplier.offer_count }}</span>
-    {% if supplier.verified %}<span class="tag tag-ok">verified supplier</span>{% endif %}
+<section class="box" aria-labelledby="sup-h">
+  <div class="box-head"><h2 id="sup-h">Supplier</h2></div>
+  <div class="box-body">
+    <dl class="facts facts-plain facts-2col">
+      {% if supplier.name_raw != supplier.name %}
+      <dt>Listed as</dt><dd lang="zh">{{ supplier.name_raw }}</dd>
+      {% endif %}
+      <dt>Marketplace</dt><dd>{{ or_dash(supplier.site) }}</dd>
+      {% if supplier.verified %}
+      <dt>Verified</dt><dd>Yes, by {{ supplier.site or 'the marketplace' }}</dd>
+      {% endif %}
+      <dt>Years active</dt><dd>{{ or_dash(supplier.years) }}</dd>
+      <dt>Rating</dt>
+      <dd>{% if supplier.rating %}{{ '%.1f'|format(supplier.rating) }} of 5{% else %}<span class="dash">&mdash;</span>{% endif %}</dd>
+      <dt>Ships from</dt><dd>{{ or_dash(supplier.country) }}</dd>
+      <dt>Active listings</dt><dd>{{ '{:,}'.format(supplier.offer_count or 0) }}</dd>
+    </dl>
   </div>
-  {% if supplier.name_raw != supplier.name %}
-    <p class="muted small">Listed as <span lang="zh">{{ supplier.name_raw }}</span></p>
-  {% endif %}
   {% if supplier.url %}
-    <p><a class="btn btn-sm" href="{{ supplier.url }}" target="_blank"
-          rel="noopener nofollow">Storefront &rarr;</a></p>
+  <div class="box-foot">
+    <a href="{{ supplier.url }}" target="_blank" rel="noopener nofollow">Open storefront on {{ supplier.site or 'the marketplace' }} &rarr;</a>
+  </div>
   {% endif %}
-</div>
+</section>
 
-<h2 class="section-head">Products from this supplier
-  <small>{{ products|length }} in the catalog</small></h2>
-{% if products %}
-<div class="grid">
-  {% for p in products %}{{ product_card(p) }}{% endfor %}
-</div>
-{% else %}
-<div class="panel"><p class="muted">No active products.</p></div>
-{% endif %}
+<section class="box" aria-labelledby="prod-h">
+  <div class="box-head">
+    <h2 id="prod-h">Products from this supplier</h2>
+    {% if capped %}<small>From this supplier's 200 cheapest listings</small>{% endif %}
+  </div>
+  {% if products %}
+  <div class="tablewrap">
+  <table class="table">
+    <thead><tr>
+      <th class="t-thumb"></th><th>Product</th>
+      <th class="num">Their price</th><th class="num hide-sm">Min. order</th>
+      <th class="num">Lowest<span class="hide-sm"> anywhere</span></th><th class="num hide-sm">Sites</th>
+      <th class="hide-sm">Lowest at</th>
+    </tr></thead>
+    <tbody>
+      {% for p in products %}
+      <tr>
+        <td class="t-thumb">{{ thumb(p) }}</td>
+        <td>
+          <a class="t-title" href="/product/{{ p.slug }}">{{ p.title }}</a>
+          {% if p.brand or p.category %}
+          <div class="native">{{ p.brand or '' }}{{ ' · ' if p.brand and p.category }}{{ p.category or '' }}</div>
+          {% endif %}
+        </td>
+        <td class="num"><b>{{ money(p.their_price_usd) }}</b></td>
+        <td class="num hide-sm">{{ '{:,}'.format(p.their_moq or 1) }}</td>
+        <td class="num">{{ money(p.best_price_usd) }}</td>
+        <td class="num hide-sm">{{ p.site_count }}</td>
+        <td class="hide-sm">{{ or_dash(p.best_site) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="box-foot muted">Their price is this supplier's lowest unit price for the product. Lowest anywhere compares every site.</div>
+  {% else %}
+  <div class="box-body"><p class="muted">This supplier has no active products in the catalog.</p></div>
+  {% endif %}
+</section>
 {% endblock %}
