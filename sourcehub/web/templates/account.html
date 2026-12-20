@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Account - Shopping Hub{% endblock %}
+{% block content %}
+<h1>Account</h1>
+
+{% if error %}<p class="notice notice-bad" role="alert">{{ error }}</p>{% endif %}
+{% if done %}<p class="notice notice-ok" role="status">Password changed. Other sessions were signed out.</p>{% endif %}
+
+<section class="box signin-wide">
+  <div class="box-head"><h2>Change password for {{ user.username }}</h2></div>
+  <div class="box-body">
+    <form class="signin-form" method="post" action="/account/password">
+      <label>Current password
+        <input name="current" type="password" autocomplete="current-password" required></label>
+      <label>New password (at least 12 characters)
+        <input name="password" type="password" autocomplete="new-password" minlength="12" required></label>
+      <label>Repeat the new password
+        <input name="confirm" type="password" autocomplete="new-password" minlength="12" required></label>
+      <button class="btn btn-primary" type="submit">Change password</button>
+    </form>
+  </div>
+</section>
+
+<form method="post" action="/logout" class="signout-row">
+  <button class="btn" type="submit">Sign out</button>
+</form>
+{% endblock %}

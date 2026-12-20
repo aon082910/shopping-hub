@@ -1,0 +1,123 @@
+{
+  "spec_version": "1.0.1",
+  "notes": "Shared test cases. Every reference module (Go, Python, Node) loads this file and must pass every case. Hash vectors were made with Authelia v4.39.28 (an independent implementation), password 'correct horse battery staple'.",
+  "hash_verify": [
+    {"rule": "S-PASS-1", "password": "correct horse battery staple", "hash": "$argon2id$v=19$m=19456,t=2,p=1$rZzaB86ti8qM3ejn4NSIEQ$Hx4UMhkZn+XnGGBE+vfvNyD47GnqsFZo2TeNRTUobPw", "ok": true, "needs_rehash": false},
+    {"rule": "S-PASS-1", "password": "correct horse battery staplE", "hash": "$argon2id$v=19$m=19456,t=2,p=1$rZzaB86ti8qM3ejn4NSIEQ$Hx4UMhkZn+XnGGBE+vfvNyD47GnqsFZo2TeNRTUobPw", "ok": false},
+    {"rule": "S-PASS-2", "password": "correct horse battery staple", "hash": "$argon2id$v=19$m=65536,t=3,p=4$q3GxqjSfctWx23b1UuIhBA$tGN0Sb53yEIM9aGKO8mMaCCYK2xk31eMMx+MrkqUQcI", "ok": true, "needs_rehash": false},
+    {"rule": "S-PASS-2", "password": "correct horse battery staple", "hash": "$2b$12$2q/cEjUjhBtcID8SW2ZrSuQ3DoLOEoqjlWxlTHYCRiQftTg34S0Qm", "ok": true, "needs_rehash": true},
+    {"rule": "S-PASS-2", "password": "wrong", "hash": "$2b$12$2q/cEjUjhBtcID8SW2ZrSuQ3DoLOEoqjlWxlTHYCRiQftTg34S0Qm", "ok": false},
+    {"rule": "S-PASS-2", "password": "correct horse battery staple", "hash": "$scrypt$ln=16,r=8,p=1$axiPVPlZhNt1luh7lknN2A$PioT9YwrKYpDyudxOCTSQ58heYMqGf4BoyyVyAZGzi4", "ok": true, "needs_rehash": true},
+    {"rule": "S-PASS-2", "password": "correct horse battery staple", "hash": "$pbkdf2-sha256$310000$ahD/yIaYVMAV5XLaLuSPtA$WmpEWSGA7IT6e6KHlOyM/VhyzZVvCDvw9Vy1aSBZ8vQ", "ok": true, "needs_rehash": true},
+    {"rule": "S-PASS-2", "password": "correct horse battery staple", "hash": "$pbkdf2-sha512$310000$mxj/MPqimFPBwVOH9GYR4w$V92WsXsSBx.uV1R.wD.OGNp90rXDquXK/B9y2WEW712TicdAF.EbHNK5Tn8I2XcCMQUxjCOSDOGXzwXgXve1tg", "ok": true, "needs_rehash": true},
+    {"rule": "S-PASS-2", "password": "insecure_secret", "hash": "$pbkdf2-sha512$310000$c8p78n7pUMln0jzvd4aK4Q$JNRBzwAo0ek5qKn50cFzzvE9RXV88h1wJn5KGiHrD0YKtZaR/nCb2CJPOsKaPK0hjf.9yHxzQGZziziccp6Yng", "ok": true, "needs_rehash": true},
+    {"rule": "S-PASS-2", "password": "anything", "hash": "", "ok": false},
+    {"rule": "S-PASS-2", "password": "anything", "hash": "plaintext-password", "ok": false},
+    {"rule": "S-PASS-2", "password": "anything", "hash": "$md5$abc$def", "ok": false}
+  ],
+  "password_policy": [
+    {"rule": "S-PASS-4", "password": "short-pass1", "ok": false},
+    {"rule": "S-PASS-4", "password": "twelve-chars", "ok": true},
+    {"rule": "S-PASS-4", "password_repeat": ["a", 257], "ok": false},
+    {"rule": "S-PASS-4", "password_repeat": ["a", 256], "ok": true}
+  ],
+  "setup_code_normalize": [
+    {"rule": "S-SETUP-4", "in": "abcd-efgh-jkmn-pqrs", "out": "ABCDEFGHJKMNPQRS"},
+    {"rule": "S-SETUP-4", "in": " ABCD EFGH  JKMN-PQRS ", "out": "ABCDEFGHJKMNPQRS"},
+    {"rule": "S-SETUP-4", "in": "OoIi-Ll00-1111-2222", "out": "0011110011112222"}
+  ],
+  "client": [
+    {"rule": "S-NET-4", "name": "loopback, no headers", "peer": "127.0.0.1", "headers": {}, "trusted": [], "client": "127.0.0.1", "local": true},
+    {"rule": "S-NET-4", "name": "LAN client", "peer": "192.168.1.50", "headers": {}, "trusted": [], "client": "192.168.1.50", "local": true},
+    {"rule": "S-NET-4", "name": "Docker bridge, no headers", "peer": "172.17.0.1", "headers": {}, "trusted": [], "client": "172.17.0.1", "local": true},
+    {"rule": "S-NET-4", "name": "public client", "peer": "203.0.113.9", "headers": {}, "trusted": [], "client": "203.0.113.9", "local": false},
+    {"rule": "S-NET-4", "name": "cloudflared on host: loopback peer with Cf-Connecting-IP", "peer": "127.0.0.1", "headers": {"Cf-Connecting-IP": "203.0.113.9", "X-Forwarded-For": "203.0.113.9"}, "trusted": [], "client": "127.0.0.1", "local": false},
+    {"rule": "S-NET-4", "name": "untrusted peer forges private XFF", "peer": "172.17.0.1", "headers": {"X-Forwarded-For": "192.168.1.5"}, "trusted": [], "client": "172.17.0.1", "local": false},
+    {"rule": "S-NET-4", "name": "Forwarded header from untrusted peer", "peer": "127.0.0.1", "headers": {"Forwarded": "for=203.0.113.9"}, "trusted": [], "client": "127.0.0.1", "local": false},
+    {"rule": "S-NET-3", "name": "trusted proxy, public client", "peer": "172.18.0.2", "headers": {"X-Forwarded-For": "203.0.113.9"}, "trusted": ["172.18.0.0/16"], "client": "203.0.113.9", "local": false},
+    {"rule": "S-NET-3", "name": "trusted proxy, LAN client", "peer": "172.18.0.2", "headers": {"X-Forwarded-For": "192.168.1.50"}, "trusted": ["172.18.0.0/16"], "client": "192.168.1.50", "local": true},
+    {"rule": "S-NET-3", "name": "trusted proxy, spoofed left-most entry ignored", "peer": "172.18.0.2", "headers": {"X-Forwarded-For": "192.168.1.5, 203.0.113.9"}, "trusted": ["172.18.0.2"], "client": "203.0.113.9", "local": false},
+    {"rule": "S-NET-3", "name": "two trusted hops", "peer": "10.0.0.2", "headers": {"X-Forwarded-For": "203.0.113.9, 10.0.0.3"}, "trusted": ["10.0.0.0/24"], "client": "203.0.113.9", "local": false},
+    {"rule": "S-NET-3", "name": "trusted proxy, no XFF", "peer": "172.18.0.2", "headers": {}, "trusted": ["172.18.0.2"], "client": "172.18.0.2", "local": true},
+    {"rule": "S-NET-5", "name": "IPv4-mapped IPv6", "peer": "::ffff:192.168.1.50", "headers": {}, "trusted": [], "client": "192.168.1.50", "local": true},
+    {"rule": "S-NET-4", "name": "IPv6 loopback", "peer": "::1", "headers": {}, "trusted": [], "client": "::1", "local": true},
+    {"rule": "S-NET-4", "name": "IPv6 ULA", "peer": "fd12:3456::1", "headers": {}, "trusted": [], "client": "fd12:3456::1", "local": true},
+    {"rule": "S-NET-4", "name": "garbage peer", "peer": "not-an-ip", "headers": {}, "trusted": [], "client": "not-an-ip", "local": false}
+  ],
+  "origin": [
+    {"rule": "S-CSRF-1", "method": "GET", "origin": "https://evil.example", "host": "app.local:8080", "ok": true},
+    {"rule": "S-CSRF-1", "method": "POST", "origin": "", "host": "app.local:8080", "ok": true},
+    {"rule": "S-CSRF-1", "method": "POST", "origin": "http://app.local:8080", "host": "app.local:8080", "ok": true},
+    {"rule": "S-CSRF-1", "method": "POST", "origin": "https://evil.example", "host": "app.local:8080", "ok": false},
+    {"rule": "S-CSRF-1", "method": "DELETE", "origin": "null", "host": "app.local:8080", "ok": false},
+    {"rule": "S-CSRF-1", "method": "POST", "origin": "https://app.aonserver.com", "host": "localhost:8095", "forwarded_host": "app.aonserver.com", "peer_trusted": true, "ok": true},
+    {"rule": "S-CSRF-1", "method": "POST", "origin": "https://app.aonserver.com", "host": "localhost:8095", "forwarded_host": "app.aonserver.com", "peer_trusted": false, "ok": false},
+    {"rule": "S-CSRF-1", "method": "POST", "origin": "https://phone.example", "host": "app.local", "allowed": ["https://phone.example"], "ok": true}
+  ],
+  "write": [
+    {"rule": "S-CSRF-1", "name": "GET from another site is a safe method", "method": "GET", "host": "app.local:8080", "origin": "https://evil.example", "sec_fetch_site": "cross-site", "content_type": "application/x-www-form-urlencoded", "ok": true},
+    {"rule": "S-CSRF-1", "name": "same-origin HTML form", "method": "POST", "host": "app.local:8080", "origin": "http://app.local:8080", "sec_fetch_site": "same-origin", "content_type": "application/x-www-form-urlencoded", "ok": true},
+    {"rule": "S-CSRF-1", "name": "same-origin HTML form, old browser without Sec-Fetch-Site", "method": "POST", "host": "app.local:8080", "origin": "http://app.local:8080", "content_type": "application/x-www-form-urlencoded", "ok": true},
+    {"rule": "S-CSRF-1", "name": "JSON from another site, old browser", "method": "POST", "host": "app.local:8080", "origin": "https://evil.example", "content_type": "application/json", "ok": false},
+    {"rule": "S-CSRF-1", "name": "Origin null without Sec-Fetch-Site", "method": "POST", "host": "app.local:8080", "origin": "null", "content_type": "application/json", "ok": false},
+    {"rule": "S-CSRF-6", "name": "Origin null from a same-origin form on a no-referrer page", "method": "POST", "host": "app.local:8080", "origin": "null", "sec_fetch_site": "same-origin", "content_type": "application/x-www-form-urlencoded", "ok": true},
+    {"rule": "S-CSRF-6", "name": "Origin null from a sandboxed or file page", "method": "POST", "host": "app.local:8080", "origin": "null", "sec_fetch_site": "cross-site", "content_type": "application/x-www-form-urlencoded", "ok": false},
+    {"rule": "S-CSRF-1", "name": "Origin does not match even with Sec-Fetch-Site same-origin", "method": "PUT", "host": "app.local:8080", "origin": "http://other.local:8080", "sec_fetch_site": "same-origin", "content_type": "application/json", "ok": false},
+    {"rule": "S-CSRF-4", "name": "cross-site form", "method": "POST", "host": "app.local:8080", "origin": "https://evil.example", "sec_fetch_site": "cross-site", "content_type": "application/x-www-form-urlencoded", "ok": false},
+    {"rule": "S-CSRF-4", "name": "cross-site JSON with custom header and no Origin", "method": "POST", "host": "app.local:8080", "sec_fetch_site": "cross-site", "content_type": "application/json", "x_aon_request": "1", "ok": false},
+    {"rule": "S-CSRF-4", "name": "same-site sibling subdomain", "method": "POST", "host": "app.aonserver.com", "origin": "https://other.aonserver.com", "sec_fetch_site": "same-site", "content_type": "application/x-www-form-urlencoded", "ok": false},
+    {"rule": "S-CSRF-4", "name": "cross-site although Origin host matches (http page posting to https)", "method": "POST", "host": "app.aonserver.com", "origin": "http://app.aonserver.com", "sec_fetch_site": "cross-site", "content_type": "application/x-www-form-urlencoded", "ok": false},
+    {"rule": "S-CSRF-4", "name": "unknown Sec-Fetch-Site value", "method": "POST", "host": "app.local:8080", "origin": "http://app.local:8080", "sec_fetch_site": "weird", "content_type": "application/x-www-form-urlencoded", "ok": false},
+    {"rule": "S-CSRF-4", "name": "Sec-Fetch-Site compared exactly", "method": "POST", "host": "app.local:8080", "origin": "http://app.local:8080", "sec_fetch_site": "Same-Origin", "content_type": "application/x-www-form-urlencoded", "ok": false},
+    {"rule": "S-CSRF-4", "name": "cross-site from an allowed origin", "method": "POST", "host": "app.local", "origin": "https://phone.example", "sec_fetch_site": "cross-site", "content_type": "application/json", "allowed": ["https://phone.example"], "ok": true},
+    {"rule": "S-CSRF-2", "name": "Sec-Fetch-Site same-origin, no Origin, form", "method": "POST", "host": "app.local:8080", "sec_fetch_site": "same-origin", "content_type": "application/x-www-form-urlencoded", "ok": true},
+    {"rule": "S-CSRF-2", "name": "Sec-Fetch-Site none (typed or bookmarked), no Origin", "method": "DELETE", "host": "app.local:8080", "sec_fetch_site": "none", "ok": true},
+    {"rule": "S-CSRF-2", "name": "neither header, form", "method": "POST", "host": "app.local:8080", "content_type": "application/x-www-form-urlencoded", "ok": false},
+    {"rule": "S-CSRF-2", "name": "neither header, no body", "method": "DELETE", "host": "app.local:8080", "ok": false},
+    {"rule": "S-CSRF-2", "name": "neither header, JSON with charset", "method": "POST", "host": "app.local:8080", "content_type": "Application/JSON; charset=utf-8", "ok": true},
+    {"rule": "S-CSRF-2", "name": "neither header, X-AoN-Request 1", "method": "PATCH", "host": "app.local:8080", "content_type": "application/x-www-form-urlencoded", "x_aon_request": "1", "ok": true},
+    {"rule": "S-CSRF-2", "name": "neither header, X-AoN-Request other value", "method": "POST", "host": "app.local:8080", "content_type": "application/x-www-form-urlencoded", "x_aon_request": "true", "ok": false},
+    {"rule": "S-CSRF-5", "name": "trusted proxy keeps public host in X-Forwarded-Host", "method": "POST", "host": "localhost:8095", "origin": "https://app.aonserver.com", "sec_fetch_site": "same-origin", "content_type": "application/x-www-form-urlencoded", "forwarded_host": "app.aonserver.com", "peer_trusted": true, "ok": true},
+    {"rule": "S-CSRF-5", "name": "untrusted proxy rewrote Host: refused even for a modern browser", "method": "POST", "host": "localhost:8095", "origin": "https://app.aonserver.com", "sec_fetch_site": "same-origin", "content_type": "application/x-www-form-urlencoded", "forwarded_host": "app.aonserver.com", "peer_trusted": false, "ok": false}
+  ],
+  "setup": [
+    {"rule": "S-SETUP-9", "name": "failed claim keeps the code; success uses it up", "start": true, "steps": [
+      {"op": "use", "code": "last", "fn": "error", "want": "error", "active": true, "announced": 1},
+      {"op": "use", "code": "last", "fn": "ok", "want": "ok", "active": false, "announced": 1},
+      {"op": "use", "code": "last", "fn": "ok", "want": "wrong", "active": false, "announced": 1},
+      {"op": "check", "code": "last", "want": "wrong"}
+    ]},
+    {"rule": "S-SETUP-9", "name": "a failed claim is not a wrong try", "start": true, "steps": [
+      {"op": "use", "code": "wrong", "fn": "ok", "want": "wrong"},
+      {"op": "use", "code": "wrong", "fn": "ok", "want": "wrong"},
+      {"op": "use", "code": "wrong", "fn": "ok", "want": "wrong"},
+      {"op": "use", "code": "wrong", "fn": "ok", "want": "wrong", "announced": 1},
+      {"op": "use", "code": "last", "fn": "error", "want": "error", "announced": 1},
+      {"op": "use", "code": "last", "fn": "error", "want": "error", "announced": 1},
+      {"op": "use", "code": "last_lower", "fn": "ok", "want": "ok", "active": false}
+    ]},
+    {"rule": "S-SETUP-9", "name": "fn does not run for a wrong code", "start": true, "steps": [
+      {"op": "use", "code": "wrong", "fn": "error", "want": "wrong", "active": true}
+    ]},
+    {"rule": "S-SETUP-5", "name": "five wrong tries make a new code", "start": true, "steps": [
+      {"op": "check", "code": "wrong", "want": "wrong"},
+      {"op": "use", "code": "wrong", "fn": "ok", "want": "wrong"},
+      {"op": "check", "code": "wrong", "want": "wrong"},
+      {"op": "use", "code": "wrong", "fn": "ok", "want": "wrong", "announced": 1},
+      {"op": "check", "code": "wrong", "want": "wrong", "announced": 2, "active": true},
+      {"op": "use", "code": "first", "fn": "ok", "want": "wrong", "announced": 2},
+      {"op": "check", "code": "last", "want": "ok", "active": false}
+    ]},
+    {"rule": "S-SETUP-7", "name": "ensure makes a code only when none is waiting", "start": false, "steps": [
+      {"op": "ensure", "announced": 1, "active": true},
+      {"op": "ensure", "announced": 1, "active": true},
+      {"op": "use", "code": "last", "fn": "ok", "want": "ok", "active": false},
+      {"op": "ensure", "announced": 2, "active": true},
+      {"op": "use", "code": "first", "fn": "ok", "want": "wrong", "announced": 2},
+      {"op": "use", "code": "last", "fn": "ok", "want": "ok"}
+    ]},
+    {"rule": "S-SETUP-7", "name": "no code until started", "start": false, "steps": [
+      {"op": "use", "code": "wrong", "fn": "ok", "want": "wrong", "active": false, "announced": 0}
+    ]}
+  ]
+}

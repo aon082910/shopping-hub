@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 from pathlib import Path
 from typing import Optional, Sequence
@@ -172,7 +173,47 @@ def cmd_serve(args) -> int:
         port=args.port,
         reload=args.reload,
         log_level="info",
+        # Never let uvicorn rewrite the client address from X-Forwarded-For: it trusts
+        # 127.0.0.1 by default, and cloudflared on the same host connects from there. Sign-in
+        # reads forwarding headers itself, only from TRUSTED_PROXIES (spec S-NET-2).
+        proxy_headers=False,
+        forwarded_allow_ips="",
     )
+    return 0
+
+
+def _drop_to_db_owner() -> None:
+    """Run as the database file's owner when started as root (``docker exec`` without ``-u``).
+
+    Otherwise SQLite may leave root-owned ``-wal``/``-shm`` files that the server (PUID 99)
+    cannot write.
+    """
+    if os.name != "posix" or os.geteuid() != 0:
+        return
+    url = get_settings().db_url
+    if not url.startswith("sqlite:///"):
+        return
+    db_file = Path(url[len("sqlite:///"):])
+    if not db_file.exists():
+        return
+    st = db_file.stat()
+    if st.st_uid == 0:
+        return
+    os.setgid(st.st_gid)
+    os.setuid(st.st_uid)
+
+
+def cmd_reset_password(args) -> int:
+    """Clear the sign-in password; the running server logs a new setup code (spec S-SETUP-7)."""
+    _drop_to_db_owner()
+    init_db()
+    from .auth import reset_password
+
+    name = reset_password()
+    print(f"The password for '{name}' is cleared and all of its sessions are ended.")
+    print("The Shopping Hub log shows a new setup code within a minute (on Unraid: Docker, "
+          "Shopping Hub, Logs). Open Shopping Hub from your local network and use that code "
+          "to choose a new password.")
     return 0
 
 
@@ -1247,6 +1288,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("schedule", help="run scheduled crawls in the foreground").set_defaults(
         func=cmd_schedule)
+
+    sub.add_parser(
+        "reset-password",
+        help="clear the sign-in password; the server log then shows a new setup code",
+    ).set_defaults(func=cmd_reset_password)
 
     b = sub.add_parser("browser-login", help="one-time login for a site that needs one")
     b.add_argument("--site", required=True,

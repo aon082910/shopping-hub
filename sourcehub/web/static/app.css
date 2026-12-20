@@ -503,3 +503,18 @@ details.box:not([open]) > summary { border-bottom: 0; border-radius: var(--radiu
   .t-photo { width: 56px; }
   .photo { width: 48px; height: 48px; }
 }
+
+/* ---------------------------------------------------------------- sign-in */
+.signin { max-width: 400px; margin: 48px auto 0; }
+.signin-wide { max-width: 480px; margin-top: 16px; }
+.signin-form { display: grid; gap: 12px; }
+.signin-form label { display: block; font-size: 12px; font-weight: 600; color: var(--ink-soft); }
+.signin-form input {
+  display: block; width: 100%; margin-top: 4px; height: 32px; padding: 0 8px;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--panel); color: var(--ink); font: inherit; font-size: 14px;
+}
+.signin-form input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.signin-form .btn-primary { justify-self: start; }
+.signout-row { margin-top: 16px; }
+@media (max-width: 760px) { .signin-form input { height: 44px; } }

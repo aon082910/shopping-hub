@@ -38,7 +38,8 @@ if [ ! -f "$CONFIG_DIR/.env" ]; then
 # ANTHROPIC_API_KEY=
 # EBAY_CLIENT_ID=
 # EBAY_CLIENT_SECRET=
-# SOURCEHUB_ADMIN_TOKEN=
+# AUTH_USERNAME=aon0829
+# TRUSTED_PROXIES=
 # SOURCEHUB_PROXY=
 EOF
     log "created $CONFIG_DIR/.env (optional; container variables override it)"

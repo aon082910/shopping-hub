@@ -168,3 +168,8 @@ def init_db() -> None:
     ensure_fts(engine)
     with session_scope() as s:
         seed_reference_data(s)
+    from ..auth import ensure_first_account
+
+    with session_scope() as s:
+        # The sign-in account, with no password: it is claimed at first login (S-ACCT-2).
+        ensure_first_account(s)
