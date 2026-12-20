@@ -33,7 +33,7 @@ Open `http://127.0.0.1:8000`. There's a `docker-compose.yml` in the repo too.
 
 ## Sign in
 
-Every page needs a signed-in session (the AoN Sign-In Spec 1.0.2, vendored in `sourcehub/aon_signin/`). No password ships with the app.
+Every page needs a signed-in session (the AoN Sign-In Spec 2.0.1, vendored in `sourcehub/aon_signin/`; the optional second step and single sign-on are not in this app yet). No password ships with the app.
 
 1. Start the container and open its log (`docker logs shopping-hub`, or on Unraid Docker > shopping-hub > Logs). It prints a setup code like `ABCD-EFGH-JKMN-PQRS`.
 2. Open Shopping Hub **from your home network** (first login is refused through the internet or a tunnel). You land on **First login**.

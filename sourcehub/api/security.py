@@ -1,4 +1,4 @@
-"""Sign-in for the web app (AoN Sign-In Spec 1.0.2).
+"""Sign-in for the web app (AoN Sign-In Spec 2.0.1, without its optional second step and single sign-on).
 
 Every page, the JSON API, the CSV exports and ``/media`` need a signed-in session. Open
 without one: ``/login``, ``/setup``, ``/logout``, ``/healthz`` and ``/static/``.
@@ -101,6 +101,14 @@ def clear_session(response, request: Request) -> None:
 
 
 async def signin_middleware(request: Request, call_next):
+    response = await _signin(request, call_next)
+    # S-CSRF-6 (2.0.1): a plain-HTTP LAN browser sends no Sec-Fetch-Site, so the app's own forms must keep
+    # a real Origin. "no-referrer" would turn it into "null"; same-origin keeps it and hides it from others.
+    response.headers.setdefault("Referrer-Policy", "same-origin")
+    return response
+
+
+async def _signin(request: Request, call_next):
     path = request.url.path
     if path.startswith(OPEN_PREFIXES):
         return await call_next(request)

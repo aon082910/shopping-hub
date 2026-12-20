@@ -1,11 +1,12 @@
 """Shared sign-in helpers for the TestClient suites (not a suite itself: no test_ prefix).
 
-Every page now needs a signed-in session (AoN Sign-In Spec 1.0.2). These helpers make a
-TestClient that looks like a browser on the LAN:
+Every page now needs a signed-in session (AoN Sign-In Spec 2.0.1). These helpers make a
+TestClient that looks like a browser on a plain-HTTP LAN address:
 
 * peer 127.0.0.1 -- TestClient's default peer "testclient" is not an IP, so never local;
-* ``Sec-Fetch-Site: same-origin`` -- browsers send it on every request, and without it a
-  form post with no Origin is refused (S-CSRF-2);
+* ``Origin: http://testserver`` and no ``Sec-Fetch-Site`` -- a browser sends Sec-Fetch-Site only to
+  secure origins (HTTPS or localhost), so on ``http://aon-server.local`` the real Origin is all
+  the app gets (S-CSRF-6); without either header a form post is refused (S-CSRF-2);
 * a session cookie for the first account, made the same way /login makes one.
 """
 
@@ -16,7 +17,7 @@ import secrets
 from fastapi.testclient import TestClient
 
 TEST_PEER = ("127.0.0.1", 50000)
-BROWSER_HEADERS = {"Sec-Fetch-Site": "same-origin"}
+BROWSER_HEADERS = {"Origin": "http://testserver"}
 
 
 def ensure_password() -> int:
@@ -42,7 +43,7 @@ def sign_in(client: TestClient) -> TestClient:
 
 
 def browser(app, **kw) -> TestClient:
-    """A TestClient on 127.0.0.1 that sends Sec-Fetch-Site: same-origin, not signed in."""
+    """A TestClient on 127.0.0.1 that sends the app's own Origin (no Sec-Fetch-Site), not signed in."""
     headers = {**BROWSER_HEADERS, **kw.pop("headers", {})}
     return TestClient(app, client=kw.pop("client", TEST_PEER), headers=headers, **kw)
 

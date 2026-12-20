@@ -7,7 +7,7 @@ Pages
     /product/{slug}         the item page: unified specs + every site's price
     /watches                price watches and restock alerts (admin-gated)
     /admin                  crawl history and the match review queue
-    /login /setup /account  sign-in (api/security.py, AoN Sign-In Spec 1.0.2)
+    /login /setup /account  sign-in (api/security.py, AoN Sign-In Spec 2.0.1)
 
 Everything except /login, /setup, /logout, /healthz and /static needs a signed-in
 session (api/security.py).

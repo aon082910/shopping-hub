@@ -75,7 +75,7 @@ class Settings(BaseSettings):
     sourcehub_trust_proxy: bool = False
     sourcehub_proxy: str = ""
 
-    # sign-in (AoN Sign-In Spec 1.0.2, see sourcehub/auth.py)
+    # sign-in (AoN Sign-In Spec 2.0.1, see sourcehub/auth.py)
     # AUTH_USERNAME: the first account's name. No password ships: it is chosen at first
     # login with the setup code printed to the log.
     auth_username: str = "aon0829"

@@ -657,7 +657,7 @@ class MatchRejection(Base):
 
 
 class User(Base):
-    """A sign-in account (AoN Sign-In Spec 1.0.2, section 1).
+    """A sign-in account (AoN Sign-In Spec 2.0.1, section 1).
 
     The first account is created at start with the name from ``AUTH_USERNAME``
     (default ``aon0829``) and **no password** (``password_hash`` is empty). It is

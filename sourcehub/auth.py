@@ -1,6 +1,6 @@
 """Sign-in: accounts, first login with a setup code, sessions.
 
-Follows the AoN Sign-In Spec 1.0.2 through the vendored ``aon_signin`` module. Rule IDs such
+Follows the AoN Sign-In Spec 2.0.1 through the vendored ``aon_signin`` module. Rule IDs such
 as ``S-SETUP-9`` point at that spec.
 
 * No password ships with the app (S-ACCT-2). At start the app makes the first account, named by

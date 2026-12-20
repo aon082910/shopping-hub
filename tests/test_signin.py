@@ -1,4 +1,4 @@
-"""Sign-in flows (AoN Sign-In Spec 1.0.2) through the real app.
+"""Sign-in flows (AoN Sign-In Spec 2.0.1) through the real app.
 
 Covers: upgrade from a 1.2.8-shaped database (data kept, first account added without a
 password), the setup code (log only, local only, single use, S-SETUP-9 keeps the code on a
@@ -70,7 +70,7 @@ def seed_old_install() -> None:
 
 
 def client(peer=("127.0.0.1", 50000), **headers) -> TestClient:
-    h = {"Sec-Fetch-Site": "same-origin", **headers}
+    h = {"Origin": "http://testserver", **headers}   # a plain-HTTP LAN browser: no Sec-Fetch-Site (S-CSRF-6)
     return TestClient(app, client=peer, headers=h, raise_server_exceptions=False)
 
 
@@ -195,8 +195,15 @@ def run() -> int:
                    headers={"Origin": "http://testserver"}, follow_redirects=False)
         check("same-origin form post passes", r.status_code, 303)
         r = c.post("/watches", data={"slug": "kept-widget", "target": "3", "label": "origin null"},
-                   headers={"Origin": "null"}, follow_redirects=False)
+                   headers={"Origin": "null", "Sec-Fetch-Site": "same-origin"}, follow_redirects=False)
         check("Origin: null with Sec-Fetch-Site same-origin passes (S-CSRF-6)", r.status_code, 303)
+        r = c.post("/watches", data={"slug": "kept-widget", "target": "3", "label": "origin null"},
+                   headers={"Origin": "null"}, follow_redirects=False)
+        check("Origin: null alone refused", r.status_code, 403)
+        check("this client sends no Sec-Fetch-Site", "sec-fetch-site" in {k.lower() for k in c.headers}, False)
+        for path in ("/", "/login", "/account"):
+            check(f"Referrer-Policy same-origin on {path} (S-CSRF-6)",
+                  c.get(path, follow_redirects=False).headers.get("referrer-policy"), "same-origin")
         r = c.post("/watches", data={"slug": "kept-widget", "target": "4"},
                    headers={"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"},
                    follow_redirects=False)
