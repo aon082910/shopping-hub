@@ -60,7 +60,8 @@
       {% for ln in result.lines %}
       <tr>
         <td>{{ ln.query }}</td>
-        <td class="num">{{ '{:,}'.format(ln.qty) }}</td>
+        <td class="num">{{ '{:,}'.format(ln.qty) }}
+          {% if ln.matched and ln.overage %}<div class="native show-sm-block">order {{ '{:,}'.format(ln.order_qty) }}</div>{% endif %}</td>
         <td class="num hide-sm">
           {% if ln.matched %}{{ '{:,}'.format(ln.order_qty) }}
             {% if ln.overage %}<div class="native">{{ ln.overage }} more than needed</div>{% endif %}
