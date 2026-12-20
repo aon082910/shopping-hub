@@ -1078,6 +1078,66 @@ def cmd_rematch(args) -> int:
     return 0
 
 
+def cmd_rebuild_products(args) -> int:
+    """Recompute every product's rollups (prices, counts, specs, title, image).
+
+    rebuild_product normally runs only when a listing is ingested, so a fix to it
+    (such as clearing a price when every listing loses its price) reaches existing
+    products only after their next crawl. This applies it to all of them now.
+    Batched, with a commit per batch, so a running server is never locked out for
+    long.
+    """
+    from .pipeline.matching import rebuild_product
+
+    def rollup(p: CanonicalProduct) -> tuple:
+        return (p.best_price_usd, p.max_price_usd, p.best_price_site_id, p.is_active)
+
+    total = changed = prices = activated = deactivated = 0
+    last_id = 0
+    while True:
+        with session_scope() as session:
+            batch = session.scalars(
+                select(CanonicalProduct)
+                .where(CanonicalProduct.id > last_id)
+                .order_by(CanonicalProduct.id)
+                .limit(args.batch_size)
+            ).all()
+            if not batch:
+                break
+            for product in batch:
+                before = rollup(product)
+                rebuild_product(session, product)
+                after = rollup(product)
+                if before != after:
+                    changed += 1
+                    if before[:3] != after[:3]:
+                        prices += 1
+                    if after[3] and not before[3]:
+                        activated += 1
+                    elif before[3] and not after[3]:
+                        deactivated += 1
+                if not args.dry_run:
+                    index_product(session, product)
+            total += len(batch)
+            last_id = batch[-1].id
+            if args.dry_run:
+                session.rollback()
+        if getattr(args, "verbose", False):
+            print(f"  {total} products checked...")
+
+    if not args.dry_run and total:
+        with session_scope() as session:
+            recount_categories(session)
+
+    print(f"Checked {total} products; {changed} had a stale price or status "
+          f"({prices} price rollups, {activated} reactivated, {deactivated} deactivated).")
+    if args.dry_run:
+        print("Dry run: nothing was saved.")
+    else:
+        print("Saved. Specs, titles, search index and category counts were refreshed too.")
+    return 0
+
+
 def cmd_recategorize(args) -> int:
     with session_scope() as session:
         changed = recategorize_all(session)
@@ -1398,6 +1458,16 @@ def build_parser() -> argparse.ArgumentParser:
     me.add_argument("product_a", help="product slug or id (its first active offer is scored)")
     me.add_argument("product_b", help="product slug or id (the comparison target)")
     me.set_defaults(func=cmd_match_explain)
+
+    rb = sub.add_parser(
+        "rebuild-products",
+        help="recompute every product's prices, counts and specs from its listings",
+    )
+    rb.add_argument("--dry-run", action="store_true",
+                    help="report what would change without saving")
+    rb.add_argument("--batch-size", type=int, default=500,
+                    help="products per commit (default 500)")
+    rb.set_defaults(func=cmd_rebuild_products)
 
     sub.add_parser("recategorize", help="reclassify every product").set_defaults(
         func=cmd_recategorize)

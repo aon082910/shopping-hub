@@ -718,6 +718,7 @@ def rebuild_product(session: Session, product: CanonicalProduct) -> None:
     if not offers:
         product.is_active = False
         product.best_price_usd = product.best_landed_usd = product.max_price_usd = None
+        product.best_price_site_id = None
         return
 
     product.is_active = True
