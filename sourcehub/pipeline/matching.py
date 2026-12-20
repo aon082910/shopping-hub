@@ -728,6 +728,10 @@ def rebuild_product(session: Session, product: CanonicalProduct) -> None:
         product.best_price_usd = cheapest.price_usd
         product.best_price_site_id = cheapest.site_id
         product.max_price_usd = max(o.price_usd or 0.0 for o in priced)
+    else:
+        # Every offer lost its price: clear the rollup, or the last known price lingers.
+        product.best_price_usd = product.max_price_usd = None
+        product.best_price_site_id = None
 
     landed = [o.landed_cost_usd for o in offers if o.landed_cost_usd is not None]
     product.best_landed_usd = min(landed) if landed else None
