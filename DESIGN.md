@@ -68,6 +68,7 @@ Sizes: 11 (tags only), 12, 13, 14 (body), 16, 20 (page title), 28 (the one big p
 - Numbers right-aligned with tabular figures. Prices show the currency once, in the header or as `$` in the cell.
 - Row hover: faint `--head` background. A whole row may be a link target, but the title cell holds the real `<a>`.
 - Thumbnails in tables: 40px square, `object-fit: contain`, 3px radius, 1px border.
+- Image search is the one exception: its match table shows 64px photos, because the photo is what was matched and the user compares it by eye.
 - Empty cells show an em dash in `--ink-soft`, not "N/A" or "not listed".
 - A row with nothing in it yet (a source with 0 listings) shows its text in `--ink-soft` (`.row-off`). Do not use opacity; it drops contrast below WCAG AA. That is the only dimmed state.
 

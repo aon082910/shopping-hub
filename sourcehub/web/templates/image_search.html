@@ -1,60 +1,95 @@
 {% extends "base.html" %}
-{% from "_card.html" import product_card %}
 {% block title %}Search by image — Shopping Hub{% endblock %}
 
+{% macro money(v) -%}
+  {% if v %}${{ '{:,.2f}'.format(v) }}{% else %}<span class="dash" title="No price listed">&mdash;</span>{% endif %}
+{%- endmacro %}
+
+{% macro match_label(h) -%}
+  {% if h.confidence == 'identical image' %}Same photo{% elif h.confidence == 'same photo' %}Same photo, edited{% else %}Looks similar{% endif %}
+{%- endmacro %}
+
 {% block content %}
-<div class="results-head">
+{% set close = hits|rejectattr('confidence', 'equalto', 'visually similar')|list if hits else [] %}
+<div class="pagehead">
   <h1>Search by image</h1>
+  <p class="summary-line">
+    {% if hits %}
+      <b>{{ hits|length }}</b> match{{ '' if hits|length == 1 else 'es' }} &middot;
+      <b>{{ close|length }}</b> use{{ 's' if close|length == 1 }} the same photo
+    {% elif hits is not none %}
+      No matches
+    {% else %}
+      Find listings that use the same product photo.
+    {% endif %}
+  </p>
 </div>
 
-<div class="panel">
-  <p class="muted" style="margin-top:0">
-    Upload a product photo and find every marketplace selling it. This works because
-    these sites overwhelmingly reuse the <em>same supplier photograph</em> across
-    resellers &mdash; so an identical image usually means an identical product.
-  </p>
-  <form method="post" action="/search/image" enctype="multipart/form-data" class="imgform">
-    <input type="file" name="file" accept="image/*">
-    <span class="muted">or</span>
-    <input type="url" name="image_url" placeholder="https://... image URL"
-           value="{{ query_image or '' }}">
-    <button class="btn btn-primary" type="submit">Search</button>
+<section class="box">
+  <div class="box-head">
+    <h2>Photo</h2>
+    <small>upload a file or paste an image link</small>
+  </div>
+  <form method="post" action="/search/image" enctype="multipart/form-data">
+    <div class="box-body imgform">
+      <input type="file" name="file" accept="image/*" aria-label="Photo file">
+      <span class="muted">or</span>
+      <input type="url" name="image_url" placeholder="https://… image link" aria-label="Image link"
+             value="{{ query_image or '' }}">
+      <button class="btn btn-primary" type="submit">Search</button>
+    </div>
+    {% if error %}<div class="box-foot warn-text" role="alert">{{ error }}</div>{% endif %}
   </form>
-  {% if error %}<p class="tag tag-warn" style="display:inline-block">{{ error }}</p>{% endif %}
-</div>
+</section>
 
 {% if hits is not none %}
-  {% if hits %}
-  <h2 class="section-head">{{ hits|length }} match{{ '' if hits|length == 1 else 'es' }}
-    <small>ranked by perceptual hash distance &mdash; lower is closer</small></h2>
-  <div class="grid">
-    {% for h in hits %}
-    <div class="imghit">
-      {{ product_card(h.card) }}
-      <div class="imghit-meta">
-        <span class="tag {{ 'tag-ok' if h.distance <= 2 else ('tag-quiet' if h.distance <= 10 else 'tag-warn') }}">
-          {{ h.confidence }}
-        </span>
-        <span class="muted small">distance {{ h.distance }} &middot; {{ h.score }}%</span>
-      </div>
-    </div>
-    {% endfor %}
+<section class="box">
+  <div class="box-head">
+    <h2>Matches</h2>
+    <small>closest first</small>
   </div>
-  <p class="muted small" style="margin-top:18px">
-    Matched via the {{ hits[0].tier }} index.
-    <b>identical image</b> = distance 0&ndash;2, almost certainly the same listing photo.
-    <b>same photo</b> = 3&ndash;10, re-encoded or lightly edited.
-    <b>visually similar</b> = beyond that; treat as a lead, not a match.
-  </p>
+  {% if hits %}
+  <div class="tablewrap">
+  <table class="table imgtable">
+    <thead><tr>
+      <th class="t-photo"></th><th>Product</th><th class="hide-sm">Match</th>
+      <th class="num hide-sm" title="0 is the same photo; higher numbers differ more">Difference</th>
+      <th class="num hide-sm">Sites</th><th class="num">Lowest</th><th class="hide-sm">Lowest at</th>
+    </tr></thead>
+    <tbody>
+      {% for h in hits %}{% set p = h.card %}
+      <tr>
+        <td class="t-photo">
+          {% if p.image %}<img class="photo" src="{{ p.image }}" alt="" loading="lazy">
+          {% else %}<span class="photo thumb-none"></span>{% endif %}
+        </td>
+        <td>
+          <a class="t-title" href="/product/{{ p.slug }}">{{ p.title }}</a>
+          {% if p.category %}<div class="native">{{ p.category }}</div>{% endif %}
+          <div class="native show-sm-block">{{ match_label(h) }}</div>
+        </td>
+        <td class="hide-sm{{ ' muted' if h.confidence == 'visually similar' }}">{{ match_label(h) }}</td>
+        <td class="num hide-sm">{{ h.distance }}</td>
+        <td class="num hide-sm">{{ p.site_count }}</td>
+        <td class="num"><b>{{ money(p.best_price_usd) }}</b></td>
+        <td class="hide-sm">{% if p.best_site %}{{ p.best_site }}{% else %}<span class="dash">&mdash;</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="box-foot muted small">
+    Sellers on these sites often reuse the supplier's photo, so the same photo usually means the same
+    product. "Same photo" is a difference of 0 to 2, "edited" is 3 to 10 (resized or lightly changed).
+    "Looks similar" is a lead to check, not a match.
+  </div>
   {% else %}
-  <div class="panel empty-state">
-    <h2>No visually similar products</h2>
-    <p class="muted">
-      Nothing in the catalog is close to that image. Either the product has not been
-      crawled yet, or the photo differs too much from the listing imagery
-      (different angle, heavy crop, or your own photograph rather than the seller's).
-    </p>
+  <div class="box-body">
+    <p><b>Nothing in the catalogue looks like this photo.</b></p>
+    <p class="muted">The product may not be crawled yet, or the photo differs too much from the
+    sellers' photos (another angle, a tight crop, or your own picture).</p>
   </div>
   {% endif %}
+</section>
 {% endif %}
 {% endblock %}
