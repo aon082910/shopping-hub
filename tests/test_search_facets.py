@@ -150,6 +150,17 @@ def main() -> int:
     r = client.get("/search?site=facA&brand=Alpha")
     check("active site link clears the site", 'href="/search?brand=Alpha"' in r.text, True)
 
+    print("page links are relative and keep the filters")
+    r = client.get("/search")
+    check("next page link", 'href="/search?page=2">Next</a>' in r.text, True)
+    r = client.get("/search?site=facA&page=2")
+    check("previous page link keeps the site", 'href="/search?site=facA&amp;page=1">Previous</a>' in r.text, True)
+    r = client.get("/search?page=2&site=facA")
+    check("page param replaced, not repeated", 'href="/search?site=facA&amp;page=1">Previous</a>' in r.text and r.text.count("page=") == r.text.count("&amp;page="), True)
+    for url in ("/search", "/search?page=2", "/search?brand=Alpha"):
+        r = client.get(url)
+        check(f"no absolute links on {url}", 'href="http://testserver' in r.text, False)
+
     if FAILS:
         print(f"\n{len(FAILS)} check(s) failed")
         return 1
