@@ -354,6 +354,11 @@ docker exec shopping-hub diff /defaults/config.yaml /config/config.yaml
 
 Settings added by an upgrade show as missing from your copy. Add them by hand.
 
+The first start on 1.3.6 or later re-keys the search index once, so each row's id
+is its product id. This takes about half a second per 10,000 products. The log
+shows a `search index: set rowid = product_id` line. Going back to an older image
+is safe. The next start on 1.3.6 or later fixes any rows the older image added.
+
 ---
 
 ## Troubleshooting
