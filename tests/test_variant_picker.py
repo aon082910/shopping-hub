@@ -24,7 +24,7 @@ os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
 os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "none"
 
-from fastapi.testclient import TestClient  # noqa: E402
+from signin_helpers import signed_in  # noqa: E402
 
 from sourcehub.api.main import app, offer_view  # noqa: E402
 from sourcehub.db.models import CanonicalProduct, Offer  # noqa: E402
@@ -102,7 +102,7 @@ def main() -> None:
         check("no attrs on either variant", flat_view["variants_have_options"], False)
 
     print("\nthe rendered page picks the right widget for each case")
-    client = TestClient(app)
+    client = signed_in(app)
     with session_scope() as session:
         product = session.get(CanonicalProduct, product_id)
         slug = product.slug

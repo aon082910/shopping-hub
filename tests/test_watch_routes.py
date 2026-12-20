@@ -20,16 +20,11 @@ _TMP = Path(tempfile.mkdtemp(prefix="sourcehub_watchweb_"))
 os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
 os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "none"
-os.environ["SOURCEHUB_ADMIN_TOKEN"] = "test-token"
-
-from fastapi.testclient import TestClient  # noqa: E402
 
 from sourcehub.api.main import app  # noqa: E402
 from sourcehub.db.models import CanonicalProduct, Offer, Site, Watch  # noqa: E402
 from sourcehub.db.session import init_db, session_scope  # noqa: E402
-
-AUTH = ("admin", "test-token")
-
+from signin_helpers import browser, signed_in  # noqa: E402
 
 def _seed() -> str:
     init_db()
@@ -60,7 +55,7 @@ def _seed() -> str:
 def test_every_watch_route_is_gated():
     """Including the read-only one: the list page shows notification URLs."""
     slug = _seed()
-    client = TestClient(app)
+    client = browser(app)  # a LAN browser with no session
 
     for method, path, kwargs in (
         ("get", "/watches", {}),
@@ -70,16 +65,17 @@ def test_every_watch_route_is_gated():
         ("post", "/watches/1/test", {}),
     ):
         r = getattr(client, method)(path, follow_redirects=False, **kwargs)
-        assert r.status_code in (401, 403), (
-            f"{method.upper()} {path} was reachable without the admin token "
+        signin_redirect = r.status_code == 303 and r.headers["location"].startswith("/login")
+        assert signin_redirect or r.status_code in (401, 403), (
+            f"{method.upper()} {path} was reachable without signing in "
             f"({r.status_code})"
         )
-    print("  no watch route is reachable without the admin token")
+    print("  no watch route is reachable without signing in")
 
 
 def test_create_round_trips_the_form():
     slug = _seed()
-    client = TestClient(app)
+    client = signed_in(app)
 
     r = client.post(
         "/watches",
@@ -87,8 +83,7 @@ def test_create_round_trips_the_form():
             "slug": slug, "target": "12.50", "label": "Q3 build",
             "webhook": "https://ntfy.example.test/hook",
             "use_landed": "true", "direct_only": "true",
-        },
-        auth=AUTH, follow_redirects=False,
+        }, follow_redirects=False,
     )
     assert r.status_code == 303, f"expected a redirect, got {r.status_code}"
 
@@ -108,8 +103,8 @@ def test_create_round_trips_the_form():
 def test_unchecked_boxes_stay_false():
     """HTML omits unchecked boxes entirely rather than sending false."""
     slug = _seed()
-    client = TestClient(app)
-    client.post("/watches", data={"slug": slug, "target": "3", "label": "unchecked"}, auth=AUTH,
+    client = signed_in(app)
+    client.post("/watches", data={"slug": slug, "target": "3", "label": "unchecked"},
                 follow_redirects=False)
 
     with session_scope() as session:
@@ -122,17 +117,15 @@ def test_unchecked_boxes_stay_false():
 def test_a_watch_needs_a_target_or_a_restock_trigger():
     """Otherwise it is a row that can never fire, and silently never does."""
     slug = _seed()
-    client = TestClient(app)
+    client = signed_in(app)
 
-    r = client.post("/watches", data={"slug": slug}, auth=AUTH, follow_redirects=False)
+    r = client.post("/watches", data={"slug": slug}, follow_redirects=False)
     assert r.status_code == 400, f"expected a rejection, got {r.status_code}"
 
-    r = client.post("/watches", data={"slug": slug, "on_restock": "true", "label": "restock only"},
-                    auth=AUTH, follow_redirects=False)
+    r = client.post("/watches", data={"slug": slug, "on_restock": "true", "label": "restock only"}, follow_redirects=False)
     assert r.status_code == 303, "a restock-only watch is legitimate and was refused"
 
-    r = client.post("/watches", data={"slug": slug, "on_new_site": "true", "label": "new site only"},
-                    auth=AUTH, follow_redirects=False)
+    r = client.post("/watches", data={"slug": slug, "on_new_site": "true", "label": "new site only"}, follow_redirects=False)
     assert r.status_code == 303, "a new-site-only watch is legitimate and was refused"
     print("  a watch that could never fire is refused")
 
@@ -141,11 +134,10 @@ def test_new_site_watch_seeds_known_sites_from_current_offers():
     """The baseline is the product's current sites, not empty -- otherwise the
     first check after creation would treat every site it already had as new."""
     slug = _seed()
-    client = TestClient(app)
+    client = signed_in(app)
     r = client.post(
         "/watches",
-        data={"slug": slug, "on_new_site": "true", "label": "new site watch"},
-        auth=AUTH, follow_redirects=False,
+        data={"slug": slug, "on_new_site": "true", "label": "new site watch"}, follow_redirects=False,
     )
     assert r.status_code == 303
 
@@ -160,12 +152,11 @@ def test_new_site_watch_seeds_known_sites_from_current_offers():
 
 def test_webhook_scheme_is_checked():
     slug = _seed()
-    client = TestClient(app)
+    client = signed_in(app)
     r = client.post(
         "/watches",
         data={"slug": slug, "target": "5", "label": "bad url",
-              "webhook": "file:///etc/passwd"},
-        auth=AUTH, follow_redirects=False,
+              "webhook": "file:///etc/passwd"}, follow_redirects=False,
     )
     assert r.status_code == 400, f"a non-HTTP notify URL was accepted ({r.status_code})"
     print("  only http(s) notification URLs are accepted")
@@ -173,21 +164,21 @@ def test_webhook_scheme_is_checked():
 
 def test_toggle_and_delete():
     slug = _seed()
-    client = TestClient(app)
-    client.post("/watches", data={"slug": slug, "target": "7", "label": "toggle me"}, auth=AUTH,
+    client = signed_in(app)
+    client.post("/watches", data={"slug": slug, "target": "7", "label": "toggle me"},
                 follow_redirects=False)
     with session_scope() as session:
         wid = session.query(Watch).order_by(Watch.id.desc()).first().id
 
-    client.post(f"/watches/{wid}/toggle", auth=AUTH, follow_redirects=False)
+    client.post(f"/watches/{wid}/toggle", follow_redirects=False)
     with session_scope() as session:
         assert session.get(Watch, wid).enabled is False
 
-    client.post(f"/watches/{wid}/toggle", auth=AUTH, follow_redirects=False)
+    client.post(f"/watches/{wid}/toggle", follow_redirects=False)
     with session_scope() as session:
         assert session.get(Watch, wid).enabled is True
 
-    client.post(f"/watches/{wid}/delete", auth=AUTH, follow_redirects=False)
+    client.post(f"/watches/{wid}/delete", follow_redirects=False)
     with session_scope() as session:
         assert session.get(Watch, wid) is None
     print("  pause, resume and delete work")
@@ -195,10 +186,10 @@ def test_toggle_and_delete():
 
 def test_list_page_renders():
     slug = _seed()
-    client = TestClient(app)
-    client.post("/watches", data={"slug": slug, "target": "6.25", "label": "listing"}, auth=AUTH,
+    client = signed_in(app)
+    client.post("/watches", data={"slug": slug, "target": "6.25", "label": "listing"},
                 follow_redirects=False)
-    r = client.get("/watches", auth=AUTH)
+    r = client.get("/watches")
     assert r.status_code == 200
     assert "Watch Widget" in r.text and "6.25" in r.text
     print("  the watch list renders the product and its target")
@@ -207,12 +198,11 @@ def test_list_page_renders():
 def test_product_page_shows_the_watch_without_leaking_the_webhook():
     """The product page is public; the notification URL is not."""
     slug = _seed()
-    client = TestClient(app)
+    client = signed_in(app)
     client.post(
         "/watches",
         data={"slug": slug, "target": "4.10", "label": "leak check",
-              "webhook": "https://secret.example.test/abc123"},
-        auth=AUTH, follow_redirects=False,
+              "webhook": "https://secret.example.test/abc123"}, follow_redirects=False,
     )
     r = client.get(f"/product/{slug}")
     assert r.status_code == 200
@@ -230,19 +220,16 @@ def test_duplicate_label_is_explained_not_a_500():
     rather than as an integrity error escaping the route.
     """
     slug = _seed()
-    client = TestClient(app)
-    first = client.post("/watches", data={"slug": slug, "target": "9", "label": "dupe"},
-                        auth=AUTH, follow_redirects=False)
+    client = signed_in(app)
+    first = client.post("/watches", data={"slug": slug, "target": "9", "label": "dupe"}, follow_redirects=False)
     assert first.status_code == 303
 
-    second = client.post("/watches", data={"slug": slug, "target": "8", "label": "dupe"},
-                         auth=AUTH, follow_redirects=False)
+    second = client.post("/watches", data={"slug": slug, "target": "8", "label": "dupe"}, follow_redirects=False)
     assert second.status_code == 400, f"expected a clean refusal, got {second.status_code}"
     assert "already a watch" in second.text
 
     # A different label on the same product is the supported way to keep both.
-    third = client.post("/watches", data={"slug": slug, "target": "8", "label": "dupe 2"},
-                        auth=AUTH, follow_redirects=False)
+    third = client.post("/watches", data={"slug": slug, "target": "8", "label": "dupe 2"}, follow_redirects=False)
     assert third.status_code == 303, "a second watch with its own label was refused"
     print("  a colliding label is explained, and labelling resolves it")
 

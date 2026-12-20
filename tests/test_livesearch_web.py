@@ -30,6 +30,7 @@ from sourcehub.api import main as api_main  # noqa: E402
 from sourcehub.db.session import init_db  # noqa: E402
 from sourcehub.pipeline import ondemand  # noqa: E402
 from sourcehub.pipeline.ondemand import QUEUED, THROTTLED, CrawlQueue, LiveSearchPolicy  # noqa: E402
+from signin_helpers import signed_in  # noqa: E402
 
 POL = LiveSearchPolicy(enabled=True, min_results=5, cooldown_hours=24, max_pages=1,
                        max_queue=100, min_chars=3, per_client_hourly=3)
@@ -45,7 +46,7 @@ def _inert_queue() -> CrawlQueue:
 
 def _client() -> TestClient:
     init_db()
-    return TestClient(app=api_main.app)
+    return signed_in(api_main.app)
 
 
 def _patch_policy(monkey_value: LiveSearchPolicy) -> None:

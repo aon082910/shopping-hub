@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }} - Shopping Hub</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%230b63c4'/><path d='M4 5h8M4 8h8M4 11h5' stroke='white' stroke-width='1.6'/></svg>">
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <span class="brand">Shopping Hub</span>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="box signin">
+    <div class="box-head"><h2>{{ title }}</h2></div>
+    <div class="box-body">
+      {% if error %}<p class="notice notice-bad" role="alert">{{ error }}</p>{% endif %}
+
+      {% if mode == "login" %}
+      <form class="signin-form" method="post" action="/login">
+        <input type="hidden" name="next" value="{{ next }}">
+        <label>Username
+          <input name="username" autocomplete="username" required autofocus value="{{ username }}"></label>
+        <label>Password
+          <input name="password" type="password" autocomplete="current-password" required></label>
+        <button class="btn btn-primary" type="submit">Sign in</button>
+      </form>
+
+      {% elif mode == "setup" %}
+      <p>Choose the password for <b>{{ username }}</b>. The setup code is in the Shopping Hub log
+        (on Unraid: Docker, Shopping Hub, Logs).</p>
+      <form class="signin-form" method="post" action="/setup">
+        <label>Setup code
+          <input name="code" autocomplete="one-time-code" required autofocus
+                 placeholder="XXXX-XXXX-XXXX-XXXX" class="mono"></label>
+        <label>New password (at least 12 characters)
+          <input name="password" type="password" autocomplete="new-password" minlength="12" required></label>
+        <label>Repeat the password
+          <input name="confirm" type="password" autocomplete="new-password" minlength="12" required></label>
+        <button class="btn btn-primary" type="submit">Set password</button>
+      </form>
+
+      {% elif mode == "not_local" %}
+      <p>The password is not set yet. First login works only from your local network.
+        Open Shopping Hub from a computer at home, then use the setup code from the Shopping Hub log.</p>
+      {% endif %}
+    </div>
+  </section>
+</main>
+</body>
+</html>

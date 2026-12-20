@@ -60,6 +60,7 @@ Sizes: 11 (tags only), 12, 13, 14 (body), 16, 20 (page title), 28 (the one big p
 - A panel is a section of the page: header row (14px, 600 weight, `--head` background, bottom border) and a body.
 - A panel holds a table or a list. Never put a panel inside a panel, and never wrap single items (one product, one category) in their own box.
 - The home page uses a main column and a 320px side column. Below 900px wide they stack.
+- Sign-in and first-login pages show only the brand in the top bar (no search, no nav: the visitor is not signed in) and one panel, 400px wide, centred. Errors use `.notice-bad`.
 
 ## Tables
 

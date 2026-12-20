@@ -7,6 +7,10 @@ Pages
     /product/{slug}         the item page: unified specs + every site's price
     /watches                price watches and restock alerts (admin-gated)
     /admin                  crawl history and the match review queue
+    /login /setup /account  sign-in (api/security.py, AoN Sign-In Spec 1.0.1)
+
+Everything except /login, /setup, /logout, /healthz and /static needs a signed-in
+session (api/security.py).
 
 JSON (same data, for scripting)
     /api/search  /api/product/{slug}  /api/categories  /api/stats  /api/suggest
@@ -16,6 +20,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
@@ -60,7 +65,15 @@ from ..db.models import (
     Watch,
 )
 from ..db.search import drop_product, index_product, search_product_ids, suggest
-from .security import require_admin, require_same_origin
+from .security import (
+    COOKIE,
+    auth,
+    client_of,
+    require_admin,
+    require_same_origin,
+    router as signin_router,
+    signin_middleware,
+)
 from ..db.session import get_session, init_db
 from ..pipeline.matching import (
     clear_rejections,
@@ -80,6 +93,11 @@ PAGE_SIZE = 36
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
+    if os.environ.get("SOURCEHUB_ADMIN_TOKEN", "").strip():
+        # The shared admin token was replaced by the aon0829 account (sign-in spec 1.0.1).
+        log.warning("SOURCEHUB_ADMIN_TOKEN is set but no longer used: sign in with your "
+                    "account instead. Remove the variable from the container.")
+    auth.ensure_setup()  # prints the first-login setup code while the password is not set
     yield
 
 
@@ -89,6 +107,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 templates = Jinja2Templates(directory=str(WEB / "templates"))
+app.middleware("http")(signin_middleware)
+app.include_router(signin_router)
 
 # Mounted at import time: media_path creates the directory as a side effect, so
 # this is safe on a first run with no data.
@@ -1535,7 +1555,42 @@ def api_stats(session: Session = Depends(db)):
 
 @app.get("/healthz")
 def healthz():
+    # The Docker health check calls this every 60 s, so after a reset-password run in
+    # another process the new setup code shows in the log within a minute (S-SETUP-7).
+    try:
+        auth.ensure_setup()
+    except Exception:  # never fail the health check over this
+        log.exception("setup-code check failed")
     return JSONResponse({"ok": True, "ts": dt.datetime.now(dt.timezone.utc).isoformat()})
+
+
+# --------------------------------------------------------------------- account
+
+
+@app.get("/account", response_class=HTMLResponse)
+def account_page(request: Request, done: int = 0, session: Session = Depends(db)):
+    return templates.TemplateResponse(
+        request,
+        "account.html",
+        {"categories": category_tree(session), "user": request.state.user,
+         "done": bool(done), "error": None},
+    )
+
+
+@app.post("/account/password", response_class=HTMLResponse)
+def account_password(request: Request, current: str = Form(""), password: str = Form(""),
+                     confirm: str = Form(""), session: Session = Depends(db)):
+    user = request.state.user
+    code, err = auth.change_password(client_of(request)[0], user["id"],
+                                     request.cookies.get(COOKIE), current, password, confirm)
+    if code == 200:
+        return RedirectResponse("/account?done=1", status_code=303)
+    return templates.TemplateResponse(
+        request,
+        "account.html",
+        {"categories": category_tree(session), "user": user, "done": False, "error": err},
+        status_code=code,
+    )
 
 
 # ------------------------------------------------------------------- internals

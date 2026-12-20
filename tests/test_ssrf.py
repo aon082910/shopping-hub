@@ -1,4 +1,4 @@
-"""SSRF guard on image-URL search, BOM input caps, admin gate behind a proxy."""
+"""SSRF guard on image-URL search, BOM input caps, admin needs sign-in."""
 
 from __future__ import annotations
 
@@ -15,9 +15,8 @@ os.environ.setdefault("SOURCEHUB_DB_URL", f"sqlite:///{(_TMP / 't.db').as_posix(
 os.environ.setdefault("SOURCEHUB_MEDIA_DIR", str(_TMP / "media"))
 os.environ.pop("SOURCEHUB_ADMIN_TOKEN", None)
 
-from fastapi.testclient import TestClient  # noqa: E402
-
 from sourcehub.api.main import app  # noqa: E402
+from signin_helpers import browser, signed_in  # noqa: E402
 from sourcehub.util.ssrf import UnsafeURL, check_public_url  # noqa: E402
 
 FAILS: list[str] = []
@@ -46,7 +45,7 @@ def run() -> int:
         check(f"refuses {u}", refused(u), True)
 
     print("\nroutes")
-    with TestClient(app, raise_server_exceptions=False) as c:
+    with signed_in(app, raise_server_exceptions=False) as c:
         r = c.post("/api/search/image", data={"image_url": "http://169.254.169.254/latest/meta-data/"})
         check("API route refuses metadata URL with 400", r.status_code, 400)
         r = c.post("/search/image", data={"image_url": "http://127.0.0.1:1/x"})
@@ -59,10 +58,13 @@ def run() -> int:
         r = c.post("/api/bom", json={"items": 5})
         check("non-list items is 400", r.status_code, 400)
 
-        print("\nadmin is not trusted behind a proxy when no token is set")
-        r = c.get("/admin", headers={"x-forwarded-for": "198.51.100.7"})
-        check("proxied request to admin refused", r.status_code, 403)
-        check("direct loopback request still allowed", c.get("/admin").status_code, 200)
+        print("\nadmin needs a session, from loopback and behind a proxy alike")
+        anon = browser(app, raise_server_exceptions=False)
+        r = anon.get("/admin", headers={"x-forwarded-for": "198.51.100.7"}, follow_redirects=False)
+        check("proxied request without a session goes to sign-in", r.status_code, 303)
+        r = anon.get("/admin", follow_redirects=False)
+        check("loopback request without a session goes to sign-in", r.status_code, 303)
+        check("signed-in request allowed", c.get("/admin").status_code, 200)
 
     print("\n" + "=" * 62)
     if FAILS:

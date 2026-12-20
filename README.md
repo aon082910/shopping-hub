@@ -10,14 +10,13 @@ Image: [allornothing/shopping-hub](https://hub.docker.com/r/allornothing/shoppin
 
 ## Install
 
-**Unraid:** search **shopping-hub** in Apps, set an admin token, and keep `--shm-size=1g` in Extra Parameters. The full walkthrough is in `UNRAID.md`.
+**Unraid:** search **shopping-hub** in Apps and keep `--shm-size=1g` in Extra Parameters. The full walkthrough is in `UNRAID.md`.
 
 **Docker:**
 
 ```bash
 docker run -d --name shopping-hub -p 8000:8000 --shm-size=1g \
   -v ./appdata:/config \
-  -e SOURCEHUB_ADMIN_TOKEN=change-me \
   allornothing/shopping-hub:latest
 ```
 
@@ -27,8 +26,30 @@ Open `http://127.0.0.1:8000`. There's a `docker-compose.yml` in the repo too.
 |---|---|---|
 | Port | `8000` | Web UI |
 | `/config` | your appdata folder | Database and settings |
-| `SOURCEHUB_ADMIN_TOKEN` | none | Admin access |
+| `AUTH_USERNAME` | `aon0829` | The sign-in account's name |
+| `TRUSTED_PROXIES` | empty | IPs or CIDRs of reverse proxies whose forwarding headers are believed. Leave empty behind a Cloudflare tunnel |
+| `CORS_ORIGINS` | empty | Other full origins (`https://host`) allowed to send signed-in writes. Rarely needed |
 | `SOURCEHUB_PROXY` | none | Optional residential proxy for heavy crawling |
+
+## Sign in
+
+Every page needs a signed-in session (the AoN Sign-In Spec 1.0.1, vendored in `sourcehub/aon_signin/`). No password ships with the app.
+
+1. Start the container and open its log (`docker logs shopping-hub`, or on Unraid Docker > shopping-hub > Logs). It prints a setup code like `ABCD-EFGH-JKMN-PQRS`.
+2. Open Shopping Hub **from your home network** (first login is refused through the internet or a tunnel). You land on **First login**.
+3. Enter the code and choose a password (at least 12 characters). You are signed in as `aon0829`.
+
+Forgot the password? Run this, then use the new code from the log (it shows within a minute):
+
+```bash
+docker exec -u 99:100 shopping-hub python -m sourcehub.cli reset-password
+```
+
+On a plain checkout, run `python -m sourcehub.cli reset-password` while the server runs, and read the code in the server's console.
+
+Sessions last 30 days. Change the password or sign out on the **Account** page; a password change signs out every other browser. Ten wrong passwords in 15 minutes block that address and name for the rest of the window.
+
+Scripts that used the JSON API without signing in now get `401`. The old `SOURCEHUB_ADMIN_TOKEN` is ignored (the log says so); remove it.
 
 Use the `slim` tag if you don't want the bundled browser (about 0.3 GB instead of 1.2 GB). It skips eBay, 1688, Taobao and Tmall.
 

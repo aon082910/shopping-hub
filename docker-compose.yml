@@ -17,8 +17,10 @@ services:
       PUID: 99
       PGID: 100
       SOURCEHUB_MODE: serve            # web UI + scheduler in one process
-      # Required to reach /admin from a container -- see the note in UNRAID.md.
-      SOURCEHUB_ADMIN_TOKEN: ""
+      # Sign-in: the account name. No password ships; the first-login setup code is
+      # printed in `docker logs`. Leave TRUSTED_PROXIES empty behind cloudflared.
+      AUTH_USERNAME: aon0829
+      TRUSTED_PROXIES: ""
       TRANSLATE_PROVIDER: none
       # ANTHROPIC_API_KEY: ""
       # EBAY_CLIENT_ID: ""

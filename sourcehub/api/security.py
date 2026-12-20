@@ -1,103 +1,225 @@
-"""Access control for the admin pages.
+"""Sign-in for the web app (AoN Sign-In Spec 1.0.1).
 
-The admin routes mutate the catalog -- merging products, recording permanent match
-rejections, splitting offers apart. On localhost that is fine. The moment the app
-is bound to 0.0.0.0, put behind a tunnel, or reverse-proxied, an unauthenticated
-mutating POST is a hole.
+Every page, the JSON API, the CSV exports and ``/media`` need a signed-in session. Open
+without one: ``/login``, ``/setup``, ``/logout``, ``/healthz`` and ``/static/``.
 
-Policy, in order:
+* Not signed in: an HTML GET is sent to ``/login?next=...``; ``/api/*``, ``/export/*`` and
+  every write get ``401``.
+* Writes that carry the session cookie, and the sign-in forms, pass ``check_write``
+  (S-CSRF-4, 1, 6, 2): same-origin forms pass, other sites get ``403``.
+* Client address and "local" come from the socket peer and ``TRUSTED_PROXIES`` only (S-NET-*).
+  uvicorn runs with ``proxy_headers=False`` (cli.py), so the peer is the real one. A forwarding
+  header from an untrusted peer (cloudflared on the same host) means "not local".
 
-* ``SOURCEHUB_ADMIN_TOKEN`` set  -> admin requires it (HTTP Basic, any username).
-* unset, bound to loopback       -> allowed, because only this machine can reach it.
-* unset, bound to anything else  -> **refused**, with an error telling you to set a
-  token. Failing closed is the right default here: silently serving an open admin
-  panel on a public interface is the outcome nobody wants.
-
-Basic auth over plain HTTP sends the token in near-clear on every request. That is
-acceptable on a LAN or behind a TLS-terminating proxy, and is called out in the
-docs rather than glossed over.
+The account logic is in ``sourcehub/auth.py``.
 """
 
 from __future__ import annotations
 
-import hmac
 import logging
-import os
+from pathlib import Path
+from urllib.parse import quote
 
-from fastapi import Depends, HTTPException, Request, status
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi import APIRouter, Form, HTTPException, Request, status
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
 
-log = logging.getLogger(__name__)
+from ..aon_signin import SESSION_MAX_AGE, Proxies, session_cookie
+from ..auth import BLOCKED, OK, Auth
+from ..config import get_settings
 
-_basic = HTTPBasic(auto_error=False)
+log = logging.getLogger("sourcehub.auth")
 
-LOOPBACK = {"127.0.0.1", "::1", "localhost", "testclient"}
+COOKIE = "shub_session"
+OPEN_PATHS = frozenset({"/login", "/setup", "/logout", "/healthz"})
+OPEN_PREFIXES = ("/static/",)
+API_PREFIXES = ("/api/", "/export/")
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+auth = Auth()
+router = APIRouter()
+_templates = Jinja2Templates(directory=str(Path(__file__).resolve().parent.parent / "web" / "templates"))
+_proxies: Proxies | None = None
 
 
-def admin_token() -> str:
-    return os.environ.get("SOURCEHUB_ADMIN_TOKEN", "").strip()
+def proxies() -> Proxies:
+    """TRUSTED_PROXIES, parsed once (S-NET-1). Bad entries are logged and ignored."""
+    global _proxies
+    if _proxies is None:
+        p, bad = Proxies.parse(get_settings().trusted_proxies)
+        for entry in bad:
+            log.warning("TRUSTED_PROXIES: ignoring %r (not an IP or CIDR)", entry)
+        _proxies = p
+    return _proxies
 
 
-def _is_loopback(request: Request) -> bool:
-    host = (request.client.host if request.client else "") or ""
-    return host in LOOPBACK
+def cors_origins() -> list[str]:
+    return [o.strip() for o in get_settings().cors_origins.split(",") if o.strip()]
 
 
-def require_admin(
-    request: Request,
-    credentials: HTTPBasicCredentials = Depends(_basic),
-) -> None:
-    """Gate an admin route. Raises 401/403 when access is not permitted."""
-    token = admin_token()
+def _peer(request: Request) -> str:
+    return (request.client.host if request.client else "") or ""
 
-    if not token:
-        # A reverse proxy on the same machine makes every request look like loopback. A forwarding
-        # header means the request came through one, so it is not trusted as local.
-        proxied = any(h in request.headers for h in ("x-forwarded-for", "x-real-ip", "forwarded"))
-        if _is_loopback(request) and not proxied:
-            return
-        # In a container the client is *never* loopback -- requests arrive from the
-        # Docker bridge -- so this fires on every containerised deployment by
-        # design. Say so explicitly, or the first Unraid user to click Admin gets a
-        # bare 403 and no idea that setting one variable fixes it.
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
-            "Admin is disabled because it is reachable from a non-loopback "
-            f"address ({(request.client.host if request.client else 'unknown')}) "
-            "and SOURCEHUB_ADMIN_TOKEN is not set. \n\n"
-            "If you are running in Docker or on Unraid this is expected: "
-            "container traffic never appears as loopback. Set "
-            "SOURCEHUB_ADMIN_TOKEN to any strong random string in the container "
-            "variables, restart, and sign in with that string as the password "
-            "(any username). \n\n"
-            "Browsing, search and the API are unaffected -- only the pages that "
-            "can modify the catalog are gated.",
-        )
 
-    supplied = credentials.password if credentials else ""
-    # compare_digest, not ==, so a wrong token cannot be recovered by timing.
-    if not supplied or not hmac.compare_digest(supplied, token):
-        raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED,
-            "Invalid admin token.",
-            headers={"WWW-Authenticate": 'Basic realm="Shopping Hub admin"'},
-        )
+def client_of(request: Request) -> tuple[str, bool]:
+    """(client address, is local) per S-NET-3 and S-NET-4."""
+    return proxies().client(_peer(request), request.headers)
+
+
+def _is_https(request: Request) -> bool:
+    return proxies().is_https(_peer(request), request.headers, tls=request.url.scheme == "https")
+
+
+def _write_ok(request: Request) -> bool:
+    return proxies().check_write(request.method, request.headers.get("host", ""), _peer(request),
+                                 request.headers, cors_origins())
+
+
+def safe_next(raw: str | None) -> str:
+    """Only same-site relative paths as the after-sign-in target; anything else goes home."""
+    raw = (raw or "").strip()
+    if not raw.startswith("/") or raw.startswith("//") or "\\" in raw:
+        return "/"
+    if raw.startswith(("/login", "/setup", "/logout")):
+        return "/"
+    return raw
+
+
+def set_session(response, request: Request, token: str) -> None:
+    response.set_cookie(**session_cookie(COOKIE, token, _is_https(request), SESSION_MAX_AGE))
+
+
+def clear_session(response, request: Request) -> None:
+    response.set_cookie(**session_cookie(COOKIE, "", _is_https(request), 0))
+
+
+# ------------------------------------------------------------------ middleware
+
+
+async def signin_middleware(request: Request, call_next):
+    path = request.url.path
+    if path.startswith(OPEN_PREFIXES):
+        return await call_next(request)
+
+    token = request.cookies.get(COOKIE)
+    user = await run_in_threadpool(auth.session_user, token) if token else None
+    request.state.user = user
+    request.state.session_token = token if user else None
+
+    # Cross-site writes: every write that carries the cookie, plus the sign-in forms.
+    if request.method.upper() not in SAFE_METHODS and (token or path in OPEN_PATHS):
+        if not _write_ok(request):
+            log.warning("Cross-site write refused: %s %s client=%s origin=%r sec-fetch-site=%r",
+                        request.method, path, client_of(request)[0],
+                        request.headers.get("origin"), request.headers.get("sec-fetch-site"))
+            return PlainTextResponse("Cross-site request refused.", status_code=403)
+
+    if user is not None or path in OPEN_PATHS:
+        return await call_next(request)
+
+    # Not signed in. Notice a reset-password from another process (S-SETUP-7).
+    await run_in_threadpool(auth.ensure_setup)
+    if path.startswith(API_PREFIXES) or request.method.upper() not in ("GET", "HEAD"):
+        return JSONResponse({"detail": "Sign in required."}, status_code=401)
+    target = path + (f"?{request.url.query}" if request.url.query else "")
+    return RedirectResponse("/login?next=" + quote(target, safe=""), status_code=303)
+
+
+# ------------------------------------------------------------------ dependencies
+
+
+def require_admin(request: Request) -> None:
+    """Gate a route to signed-in admins. The middleware already sent everyone else to /login."""
+    user = getattr(request.state, "user", None)
+    if not user:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in required.")
+    if user.get("role") != "admin":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Admins only.")
 
 
 def require_same_origin(request: Request) -> None:
-    """Reject cross-site form posts to mutating admin routes.
+    """Refuse cross-site writes (S-CSRF-4, 1, 6, 2). The middleware checks this too."""
+    if not _write_ok(request):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Cross-site request refused.")
 
-    These are plain HTML forms with cookie-free Basic auth, so the classic CSRF
-    token dance buys little; what actually matters is that a page on another origin
-    cannot drive them. Browsers always send Origin on cross-site POSTs, so checking
-    it covers the realistic attack while leaving curl and scripts working.
-    """
-    origin = request.headers.get("origin")
-    if not origin:
-        return
-    expected = f"{request.url.scheme}://{request.url.netloc}"
-    if origin.rstrip("/") != expected.rstrip("/"):
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
-            f"Cross-origin admin request refused (Origin: {origin}).",
-        )
+
+# ------------------------------------------------------------------ pages
+
+
+def _page(request: Request, mode: str, title: str, code: int = 200, **ctx) -> HTMLResponse:
+    ctx.setdefault("error", None)
+    ctx.setdefault("username", "")
+    ctx.setdefault("next", "/")
+    resp = _templates.TemplateResponse(request, "signin.html", {"mode": mode, "title": title, **ctx},
+                                       status_code=code)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@router.get("/login", response_class=HTMLResponse)
+def login_page(request: Request, next: str = "/"):
+    if auth.ensure_setup():
+        return RedirectResponse("/setup", status_code=303)
+    if getattr(request.state, "user", None):
+        return RedirectResponse(safe_next(next), status_code=303)
+    return _page(request, "login", "Sign in", next=safe_next(next))
+
+
+@router.post("/login", response_class=HTMLResponse)
+def login(request: Request, username: str = Form(""), password: str = Form(""),
+          next: str = Form("/")):
+    if auth.ensure_setup():
+        return RedirectResponse("/setup", status_code=303)
+    client, _ = client_of(request)
+    result, user_id = auth.check_login(client, username, password)
+    if result != OK:
+        # S-RATE-3: the same answer whether or not the username exists.
+        if result == BLOCKED:
+            return _page(request, "login", "Sign in", 429, next=safe_next(next), username=username,
+                         error="Too many tries. Wait 15 minutes.")
+        return _page(request, "login", "Sign in", 401, next=safe_next(next), username=username,
+                     error="Wrong username or password.")
+    auth.end_session(request.cookies.get(COOKIE))  # S-SESS-5: never keep an old token
+    resp = RedirectResponse(safe_next(next), status_code=303)
+    set_session(resp, request, auth.start_session(user_id))
+    return resp
+
+
+@router.get("/setup", response_class=HTMLResponse)
+def setup_page(request: Request):
+    if not auth.ensure_setup():
+        return RedirectResponse("/login", status_code=303)
+    _, local = client_of(request)
+    if not local:  # S-SETUP-6
+        return _page(request, "not_local", "First login", 403)
+    return _page(request, "setup", "First login", username=auth.account_name())
+
+
+@router.post("/setup", response_class=HTMLResponse)
+def setup(request: Request, code: str = Form(""), password: str = Form(""), confirm: str = Form("")):
+    if not auth.ensure_setup():
+        return RedirectResponse("/login", status_code=303)
+    client, local = client_of(request)
+    if not local:
+        log.warning("First login refused: client=%s reason=not local", client)
+        return _page(request, "not_local", "First login", 403)
+    code_status, err, user_id = auth.claim(client, code, password, confirm)
+    if code_status != 200 or user_id is None:
+        return _page(request, "setup", "First login", code_status if code_status != 200 else 400,
+                     username=auth.account_name(), error=err or "Setup failed.")
+    auth.end_session(request.cookies.get(COOKIE))
+    resp = RedirectResponse("/", status_code=303)
+    set_session(resp, request, auth.start_session(user_id))
+    return resp
+
+
+@router.post("/logout")
+def logout(request: Request):
+    user = getattr(request.state, "user", None)
+    auth.end_session(request.cookies.get(COOKIE))
+    if user:
+        log.info("Sign-out: user=%r client=%s", user["username"], client_of(request)[0])
+    resp = RedirectResponse("/login", status_code=303)
+    clear_session(resp, request)
+    return resp

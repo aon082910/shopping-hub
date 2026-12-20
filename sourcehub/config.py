@@ -75,6 +75,16 @@ class Settings(BaseSettings):
     # identity per request and walk straight through the live-search rate limit.
     sourcehub_trust_proxy: bool = False
     sourcehub_proxy: str = ""
+
+    # sign-in (AoN Sign-In Spec 1.0.1, see sourcehub/auth.py)
+    # AUTH_USERNAME: the first account's name. No password ships: it is chosen at first
+    # login with the setup code printed to the log.
+    auth_username: str = "aon0829"
+    # TRUSTED_PROXIES: comma list of IPs/CIDRs whose forwarding headers are believed.
+    # Empty (the default) trusts nobody, which is right behind cloudflared.
+    trusted_proxies: str = ""
+    # CORS_ORIGINS: extra full origins (https://host) allowed to send signed-in writes.
+    cors_origins: str = ""
     sourcehub_user_agent: str = (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
         "(KHTML, like Gecko) Chrome/127.0.0.0 Safari/537.36"

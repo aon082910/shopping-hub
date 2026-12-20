@@ -1,9 +1,9 @@
 """Admin access control.
 
 The admin routes mutate the catalog permanently (merging products, recording
-rejections). They were reachable by anyone who could reach the port. These tests
-pin the policy, including the part that is easy to get wrong: with no token set and
-a non-loopback client, the app must fail *closed*.
+rejections). Since the move to the AoN Sign-In Spec they need a signed-in session,
+from loopback and from anywhere else alike. The old shared SOURCEHUB_ADMIN_TOKEN no
+longer opens anything. Cross-site form posts are refused.
 """
 
 from __future__ import annotations
@@ -20,11 +20,10 @@ sys.path.insert(0, str(ROOT))
 _TMP = Path(tempfile.mkdtemp(prefix="sourcehub_auth_"))
 os.environ.setdefault("SOURCEHUB_DB_URL", f"sqlite:///{(_TMP / 't.db').as_posix()}")
 os.environ.setdefault("SOURCEHUB_MEDIA_DIR", str(_TMP / "media"))
-os.environ.pop("SOURCEHUB_ADMIN_TOKEN", None)
-
-from fastapi.testclient import TestClient  # noqa: E402
+os.environ["SOURCEHUB_ADMIN_TOKEN"] = "s3cret-token"
 
 from sourcehub.api.main import app  # noqa: E402
+from signin_helpers import browser, signed_in  # noqa: E402
 
 FAILS: list[str] = []
 
@@ -42,57 +41,49 @@ def basic(token: str) -> dict:
 
 
 def run() -> int:
-    with TestClient(app, raise_server_exceptions=False) as c:
+    with browser(app, raise_server_exceptions=False) as anon:
         print()
-        print("no token, loopback client")
-        os.environ.pop("SOURCEHUB_ADMIN_TOKEN", None)
-        check("admin open on loopback", c.get("/admin").status_code, 200)
-        check("public pages unaffected", c.get("/").status_code, 200)
+        print("no session, loopback client")
+        r = anon.get("/admin", follow_redirects=False)
+        check("admin sends to sign-in", (r.status_code, r.headers.get("location")),
+              (303, "/login?next=%2Fadmin"))
+        check("public pages need a session too",
+              anon.get("/", follow_redirects=False).status_code, 303)
+        check("old admin token no longer opens admin",
+              anon.get("/admin", headers=basic("s3cret-token"), follow_redirects=False).status_code, 303)
 
         print()
-        print("no token, remote client  (must fail closed)")
-        # TestClient's default peer counts as loopback, so use a second client
-        # bound to a public address.
-        with TestClient(app, raise_server_exceptions=False,
-                        client=("203.0.113.9", 51000)) as remote:
-            r = remote.get("/admin")
-            check("admin refused from a remote address", r.status_code, 403)
-            check("and says why", "SOURCEHUB_ADMIN_TOKEN" in r.text, True)
-            check("public pages still served remotely",
-                  remote.get("/").status_code, 200)
-
-        print()
-        print("token set")
-        os.environ["SOURCEHUB_ADMIN_TOKEN"] = "s3cret-token"
-        check("no credentials -> 401", c.get("/admin").status_code, 401)
-        check("wrong token -> 401",
-              c.get("/admin", headers=basic("wrong")).status_code, 401)
-        check("challenge header present",
-              "Basic" in c.get("/admin").headers.get("www-authenticate", ""), True)
-        check("correct token -> 200",
-              c.get("/admin", headers=basic("s3cret-token")).status_code, 200)
-        check("public pages still open", c.get("/").status_code, 200)
-        check("public API still open", c.get("/api/stats").status_code, 200)
+        print("no session, remote client")
+        with browser(app, raise_server_exceptions=False, client=("203.0.113.9", 51000)) as remote:
+            check("admin refused from a remote address",
+                  remote.get("/admin", follow_redirects=False).status_code, 303)
+            check("API refused from a remote address", remote.get("/api/stats").status_code, 401)
 
         print()
         print("mutating routes are gated too")
-        check("review POST unauthenticated -> 401",
-              c.post("/admin/review/1/reject", follow_redirects=False).status_code, 401)
-        check("unblock POST unauthenticated -> 401",
-              c.post("/admin/unblock/1/1", follow_redirects=False).status_code, 401)
+        check("review POST without a session -> 401",
+              anon.post("/admin/review/1/reject", follow_redirects=False).status_code, 401)
+        check("unblock POST without a session -> 401",
+              anon.post("/admin/unblock/1/1", follow_redirects=False).status_code, 401)
+
+    with signed_in(app, raise_server_exceptions=False) as c:
+        print()
+        print("signed in")
+        check("admin -> 200", c.get("/admin").status_code, 200)
+        check("reviews -> 200", c.get("/admin/reviews").status_code, 200)
 
         print()
         print("cross-origin form posts refused")
-        r = c.post("/admin/review/1/reject", headers={**basic("s3cret-token"),
-                                                      "origin": "https://evil.example"},
+        r = c.post("/admin/review/1/reject",
+                   headers={"origin": "https://evil.example", "sec-fetch-site": "cross-site"},
+                   follow_redirects=False)
+        check("foreign site -> 403", r.status_code, 403)
+        r = c.post("/admin/review/1/reject", headers={"origin": "https://evil.example"},
                    follow_redirects=False)
         check("foreign Origin -> 403", r.status_code, 403)
-        r = c.post("/admin/unblock/999999/999999",
-                   headers={**basic("s3cret-token"), "origin": "http://testserver"},
+        r = c.post("/admin/unblock/999999/999999", headers={"origin": "http://testserver"},
                    follow_redirects=False)
         check("same Origin allowed through", r.status_code in (303, 404), True)
-
-        os.environ.pop("SOURCEHUB_ADMIN_TOKEN", None)
 
     print()
     print("=" * 62)

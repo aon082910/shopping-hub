@@ -63,7 +63,7 @@ the same name means the template and compose file work unchanged.
 ## Add the container
 
 **Easiest: Community Applications.** Open the **Apps** tab and search for
-**shopping-hub**. Everything below is already filled in; just set the admin token.
+**shopping-hub**. Everything below is already filled in.
 The manual routes are below for anyone not using CA.
 
 **Option A -- the template (recommended).** On the Unraid box:
@@ -92,7 +92,8 @@ Add these variables:
 
 | Variable | Value | Why |
 |---|---|---|
-| `SOURCEHUB_ADMIN_TOKEN` | *a long random string* | **Read the next section.** Without it the admin pages refuse to serve |
+| `AUTH_USERNAME` | `aon0829` | The sign-in account's name. No password ships: see **First login** below |
+| `TRUSTED_PROXIES` | *(empty)* | Leave empty behind the Cloudflare tunnel. Only list a reverse proxy (SWAG/NPM) that sends `X-Forwarded-For` |
 | `TZ` | `America/New_York` | The crawl schedule is interpreted in this zone |
 | `PUID` | `99` | Unraid's `nobody` -- keeps appdata editable from the host |
 | `PGID` | `100` | Unraid's `users` |
@@ -102,22 +103,35 @@ Start it, then open `http://<tower-ip>:8000`.
 
 ---
 
-## The two settings that will bite you
+## First login, and the setting that will bite you
 
-### 1. `SOURCEHUB_ADMIN_TOKEN` -- admin is 403 without it
+### 1. First login: the setup code is in the log
 
-This is deliberate and it *will* look like a bug the first time. The admin pages
-mutate your catalog (merging products, recording permanent match rejections), so they
-refuse to serve when they are reachable from a non-loopback address and no token is
-set. **In a container the client is never loopback** -- traffic arrives from the
-Docker bridge -- so this fires on every containerised deployment, always.
+Every page needs a signed-in session. The account is `aon0829` (or `AUTH_USERNAME`)
+and **no password ships with the image**. On first start the log
+(**Docker -> shopping-hub -> Logs**) shows a line like:
 
-Set the variable to any strong random string, restart, and sign in with it as the
-**password** (any username works). Browsing, search, the API and crawling are
-unaffected either way; only the pages that can modify data are gated.
+```
+First login: open Shopping Hub from your local network, and use setup code ABCD-EFGH-JKMN-PQRS to choose the password for 'aon0829'.
+```
 
-Failing closed is the right default here: silently serving an open admin panel to
-your whole LAN is the outcome nobody wants.
+Open `http://<tower-ip>:8000` from a computer on your home network, enter the code and
+choose a password (12 characters or more). The code works once. Five wrong codes make
+a new one (check the log again). First login is refused from the internet: a request
+that came through the Cloudflare tunnel carries forwarding headers, so it never counts
+as local, even though cloudflared connects from the server itself.
+
+**Forgot the password:**
+
+```bash
+docker exec -u 99:100 shopping-hub python -m sourcehub.cli reset-password
+```
+
+It clears the password and signs out every browser. Within a minute (the next health
+check) the log shows a new setup code; repeat first login with it. Restarting the
+container also prints a new code while the password is not set.
+
+`SOURCEHUB_ADMIN_TOKEN` from older versions is ignored now. Remove it from the template.
 
 ### 2. `--shm-size=1g` -- or browser-rendered sites go blank
 
@@ -310,6 +324,12 @@ docker exec shopping-hub python -m sourcehub.cli retention
 
 ## Updating
 
+Take a database snapshot first (safe while the app runs):
+
+```bash
+docker exec -u 99:100 shopping-hub python -m sourcehub.cli backup
+```
+
 ```bash
 docker pull allornothing/shopping-hub:latest
 ```
@@ -329,9 +349,15 @@ Settings added by an upgrade show as missing from your copy. Add them by hand.
 
 ## Troubleshooting
 
-**Admin returns 403.** Set `SOURCEHUB_ADMIN_TOKEN`. Expected in a container -- see
-above. With the token set you get a normal HTTP Basic prompt: any username, the token
-as the password.
+**Every page sends me to Sign in / First login.** Expected: see **First login** above.
+The setup code is in the container log. "First login works only from your local
+network" means the request came through the tunnel or another proxy; open the app by
+its LAN address instead.
+
+**Every form says "Cross-site request refused." (403).** A reverse proxy in front of the
+app rewrites the `Host` header. Keep the public host (cloudflared does by default; do not
+set an HTTP Host Header override), or list the proxy in `TRUSTED_PROXIES` and have it
+send `X-Forwarded-Host`.
 
 **Banggood or eBay return zero listings.** Almost always a missing `--shm-size=1g` in
 Extra Parameters.
