@@ -69,10 +69,9 @@ class Settings(BaseSettings):
     deepl_api_key: str = ""
 
     # networking
-    # Set true only when something you control terminates in front of this app and
-    # rewrites X-Forwarded-For. Left false, the header is ignored: it is trivially
-    # forgeable, and trusting it by default would let one caller present a fresh
-    # identity per request and walk straight through the live-search rate limit.
+    # No longer used (1.3.7): the live-search rate limit reads the client address
+    # from TRUSTED_PROXIES, like sign-in. Kept only so a leftover setting is logged
+    # at startup instead of silently ignored.
     sourcehub_trust_proxy: bool = False
     sourcehub_proxy: str = ""
 

@@ -93,7 +93,7 @@ Add these variables:
 | Variable | Value | Why |
 |---|---|---|
 | `AUTH_USERNAME` | `aon0829` | The sign-in account's name. No password ships: see **First login** below |
-| `TRUSTED_PROXIES` | *(empty)* | Leave empty behind the Cloudflare tunnel. Only list a reverse proxy (SWAG/NPM) that sends `X-Forwarded-For` |
+| `TRUSTED_PROXIES` | *(empty)* | Leave empty behind the Cloudflare tunnel. Only list a reverse proxy (SWAG/NPM) that sends `X-Forwarded-For`. Sign-in and the live-search rate limit both read the caller's address through it. Replaces `SOURCEHUB_TRUST_PROXY`, which is ignored since 1.3.7 |
 | `TZ` | `America/New_York` | The crawl schedule is interpreted in this zone |
 | `PUID` | `99` | Unraid's `nobody` -- keeps appdata editable from the host |
 | `PGID` | `100` | Unraid's `users` |
@@ -266,7 +266,6 @@ None of these are required to boot; the app skips whatever capability is missing
 | `SOURCEHUB_PROXY` | Crawls come from your home IP. Fine for light use; a residential proxy is strongly recommended for sustained crawling. One URL, or several comma-separated for round-robin |
 | `CN_PROVIDER_KEY` | Taobao / Tmall / 1688 stay unavailable without a browser login. See below |
 | `OCTOPART_CLIENT_ID` / `SECRET` | Electronic-component part-number lookup is skipped |
-| `SOURCEHUB_TRUST_PROXY` | Live-search rate limiting counts every request as coming from one caller. Set `true` **only** if you front this with SWAG/NPM/Traefik, so `X-Forwarded-For` is read instead. Leave it off when the port is exposed directly -- the header is otherwise whatever the client typed |
 
 Translations are cached by content hash, so a repeat crawl of the same listings costs
 nothing.
