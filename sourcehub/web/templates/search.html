@@ -6,6 +6,9 @@
   {% else %}<span class="thumb thumb-none"></span>{% endif %}
 {%- endmacro %}
 
+{# Path and query only: an absolute request.url could carry the wrong scheme behind a proxy. #}
+{% macro rel(u) -%}{{ u.path }}{{ '?' ~ u.query if u.query }}{%- endmacro %}
+
 {% macro money(v) -%}
   {% if v %}${{ '{:,.2f}'.format(v) }}{% else %}<span class="dash" title="No price listed">&mdash;</span>{% endif %}
 {%- endmacro %}
@@ -131,6 +134,9 @@
             <option value="{{ b.name }}" {{ 'selected' if filters.brand == b.name }}>
               {{ b.name }} ({{ b.count }})</option>
           {% endfor %}
+          {% if filters.brand and filters.brand not in facets.brands|map(attribute='name') %}
+            <option value="{{ filters.brand }}" selected>{{ filters.brand }}</option>
+          {% endif %}
         </select>
       </div>
       {% endif %}
@@ -154,7 +160,7 @@
       <div class="facetrow">
         <span class="facetlab">Price</span>
         {% for b in facets.prices %}
-          <a class="facet" href="?{{ 'q=' + q|urlencode + '&' if q }}min_price={{ b.min or '' }}&max_price={{ b.max or '' }}{{ '&brand=' + filters.brand|urlencode if filters.brand }}">{{ b.label }} <i>{{ b.count }}</i></a>
+          <a class="facet" href="{{ rel(request.url.remove_query_params('page').include_query_params(min_price=b.min or '', max_price=b.max or '')) }}">{{ b.label }} <i>{{ b.count }}</i></a>
         {% endfor %}
       </div>
       {% endif %}
@@ -163,12 +169,12 @@
         <span class="facetlab">Sold on</span>
         {% for st in facets.sites %}
           <a class="facet{{ ' facet-on' if filters.site == st.key }}"
-             href="?{{ 'q=' + q|urlencode + '&' if q }}site={{ st.key }}"
+             href="{{ rel(request.url.remove_query_params(['page', 'site']) if filters.site == st.key else request.url.remove_query_params('page').include_query_params(site=st.key)) }}"
              {% if filters.site == st.key %}aria-current="true"{% endif %}>{{ st.name }} <i>{{ st.count }}</i></a>
         {% endfor %}
       </div>
       {% endif %}
-      <p class="facet-note">Counts are for the products on this page.</p>
+      <p class="facet-note">Counts cover every matching product, not just this page.</p>
     </div>
     {% endif %}
 

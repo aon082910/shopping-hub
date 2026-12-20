@@ -22,6 +22,7 @@ import datetime as dt
 import logging
 import os
 from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
@@ -34,7 +35,7 @@ from fastapi.responses import (
 )
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from ..agents import agent_notice, build_agent_links, estimate_agent_total
@@ -289,6 +290,106 @@ def category_tree(session: Session) -> list[dict]:
 # ------------------------------------------------------------------- query core
 
 
+@dataclass
+class ProductMatch:
+    """The WHERE clauses for one search, shared by the result page and its facets.
+
+    Clauses are kept per filter so a facet can be counted without its own filter:
+    with a site picked, the other sites still show what picking them would return.
+    """
+
+    q: str
+    parts: dict = field(default_factory=dict)
+    ranked_ids: list[int] = field(default_factory=list)
+    empty: bool = False
+    direct_only: bool = False
+    max_moq: Optional[int] = None
+    # The offer filter minus the site, for counting the site facet.
+    offer_without_site: Optional[object] = None
+
+    @property
+    def conditions(self) -> list:
+        return [c for conds in self.parts.values() for c in conds]
+
+    def ids(self, without: str = ""):
+        """Subquery of every matching product id (all pages), minus one filter."""
+        conds = []
+        for key, part in self.parts.items():
+            if key != without:
+                conds.extend(part)
+            elif key == "offer" and self.offer_without_site is not None:
+                conds.append(self.offer_without_site)
+        return select(CanonicalProduct.id).where(*conds)
+
+
+def _offer_filter(site_key: str, direct_only: bool, max_moq: Optional[int]):
+    """Products with one active offer that meets every offer-level filter."""
+    offer_q = select(Offer.canonical_id).join(Site, Site.id == Offer.site_id).where(
+        Offer.is_active.is_(True)
+    )
+    if site_key:
+        offer_q = offer_q.where(Site.key == site_key)
+    if direct_only:
+        offer_q = offer_q.where(Site.needs_agent.is_(False))
+    if max_moq is not None:
+        offer_q = offer_q.where(Offer.moq <= max_moq)
+    return CanonicalProduct.id.in_(offer_q)
+
+
+def product_match(
+    session: Session,
+    *,
+    q: str = "",
+    category_path: str = "",
+    site_key: str = "",
+    min_price: Optional[float] = None,
+    max_price: Optional[float] = None,
+    max_moq: Optional[int] = None,
+    direct_only: bool = False,
+    brand: str = "",
+) -> ProductMatch:
+    """Build the filters for a search without running it."""
+    m = ProductMatch(q=q, direct_only=direct_only, max_moq=max_moq)
+    m.parts["active"] = [CanonicalProduct.is_active.is_(True)]
+
+    if q:
+        # Pull a generous candidate set from FTS, then apply structured filters in
+        # SQL -- filtering inside the FTS query would break BM25 ranking.
+        hits = search_product_ids(session, q, limit=2000)
+        m.ranked_ids = [pid for pid, _ in hits]
+        if not m.ranked_ids:
+            m.empty = True
+            return m
+        m.parts["q"] = [CanonicalProduct.id.in_(m.ranked_ids)]
+
+    if category_path:
+        cat_filter = or_(
+            Category.path == category_path,
+            Category.path.like(f"{category_path}/%"),
+        )
+        m.parts["category"] = [
+            CanonicalProduct.category_id.in_(select(Category.id).where(cat_filter))
+        ]
+
+    if site_key or direct_only or max_moq is not None:
+        m.parts["offer"] = [_offer_filter(site_key, direct_only, max_moq)]
+        if site_key and (direct_only or max_moq is not None):
+            m.offer_without_site = _offer_filter("", direct_only, max_moq)
+
+    if brand:
+        m.parts["brand"] = [func.lower(CanonicalProduct.brand) == brand.lower()]
+
+    price = []
+    if min_price is not None:
+        price.append(CanonicalProduct.best_price_usd >= min_price)
+    if max_price is not None:
+        price.append(CanonicalProduct.best_price_usd <= max_price)
+    if price:
+        m.parts["price"] = price
+
+    return m
+
+
 def query_products(
     session: Session,
     *,
@@ -302,56 +403,25 @@ def query_products(
     brand: str = "",
     sort: str = "relevance",
     page: int = 1,
+    match: Optional["ProductMatch"] = None,
 ) -> tuple[list[CanonicalProduct], int]:
-    """Search + filter + sort. Returns (page of products, total matches)."""
-    stmt = select(CanonicalProduct).where(CanonicalProduct.is_active.is_(True))
-    count_stmt = select(func.count(CanonicalProduct.id)).where(
-        CanonicalProduct.is_active.is_(True)
-    )
+    """Search + filter + sort. Returns (page of products, total matches).
 
-    ranked_ids: list[int] = []
-    if q:
-        # Pull a generous candidate set from FTS, then apply structured filters in
-        # SQL -- filtering inside the FTS query would break BM25 ranking.
-        hits = search_product_ids(session, q, limit=2000)
-        ranked_ids = [pid for pid, _ in hits]
-        if not ranked_ids:
-            return [], 0
-        stmt = stmt.where(CanonicalProduct.id.in_(ranked_ids))
-        count_stmt = count_stmt.where(CanonicalProduct.id.in_(ranked_ids))
-
-    if category_path:
-        cat_filter = or_(
-            Category.path == category_path,
-            Category.path.like(f"{category_path}/%"),
+    Pass ``match`` (from product_match) to reuse filters already built, so the same
+    match can also feed compute_facets without running the FTS query twice.
+    """
+    if match is None:
+        match = product_match(
+            session, q=q, category_path=category_path, site_key=site_key,
+            min_price=min_price, max_price=max_price, max_moq=max_moq,
+            direct_only=direct_only, brand=brand,
         )
-        sub = select(Category.id).where(cat_filter)
-        stmt = stmt.where(CanonicalProduct.category_id.in_(sub))
-        count_stmt = count_stmt.where(CanonicalProduct.category_id.in_(sub))
-
-    if site_key or direct_only or max_moq is not None:
-        offer_q = select(Offer.canonical_id).join(Site, Site.id == Offer.site_id).where(
-            Offer.is_active.is_(True)
-        )
-        if site_key:
-            offer_q = offer_q.where(Site.key == site_key)
-        if direct_only:
-            offer_q = offer_q.where(Site.needs_agent.is_(False))
-        if max_moq is not None:
-            offer_q = offer_q.where(Offer.moq <= max_moq)
-        stmt = stmt.where(CanonicalProduct.id.in_(offer_q))
-        count_stmt = count_stmt.where(CanonicalProduct.id.in_(offer_q))
-
-    if brand:
-        stmt = stmt.where(func.lower(CanonicalProduct.brand) == brand.lower())
-        count_stmt = count_stmt.where(func.lower(CanonicalProduct.brand) == brand.lower())
-
-    if min_price is not None:
-        stmt = stmt.where(CanonicalProduct.best_price_usd >= min_price)
-        count_stmt = count_stmt.where(CanonicalProduct.best_price_usd >= min_price)
-    if max_price is not None:
-        stmt = stmt.where(CanonicalProduct.best_price_usd <= max_price)
-        count_stmt = count_stmt.where(CanonicalProduct.best_price_usd <= max_price)
+    if match.empty:
+        return [], 0
+    ranked_ids = match.ranked_ids
+    q = match.q
+    stmt = select(CanonicalProduct).where(*match.conditions)
+    count_stmt = select(func.count(CanonicalProduct.id)).where(*match.conditions)
 
     total = int(session.scalar(count_stmt) or 0)
 
@@ -396,46 +466,63 @@ PRICE_BUCKETS = [
 ]
 
 
-def compute_facets(session: Session, product_ids: list[int]) -> dict:
-    """Counts for the current result set, so filters show what they would yield.
+def compute_facets(session: Session, match: ProductMatch) -> dict:
+    """Counts for the whole result set, so filters show what they would yield.
 
-    Computed over the matched ids rather than the whole catalog -- a facet count
-    that ignores the active query tells you nothing about the choice in front of you.
-    Capped, because faceting a hundred-thousand-row result set on every keystroke is
-    not worth the latency.
+    Computed over every product the search matched (all pages), not the whole
+    catalog -- a facet count that ignores the active query tells you nothing about
+    the choice in front of you. Each facet drops only its own filter, so its counts
+    are what clicking it returns with every other filter kept. The ids stay a
+    subquery, so SQLite aggregates them without shipping them through Python.
     """
-    if not product_ids:
+    if match.empty:
         return {"brands": [], "sites": [], "prices": []}
-    ids = product_ids[:5000]
 
     brands = session.execute(
         select(CanonicalProduct.brand, func.count(CanonicalProduct.id))
-        .where(CanonicalProduct.id.in_(ids), CanonicalProduct.brand.is_not(None))
+        .where(
+            CanonicalProduct.id.in_(match.ids(without="brand")),
+            CanonicalProduct.brand.is_not(None),
+        )
         .group_by(CanonicalProduct.brand)
         .order_by(func.count(CanonicalProduct.id).desc())
         .limit(12)
     ).all()
 
-    sites = session.execute(
+    # Same offer-level rules as the site filter, so each count is what its link returns.
+    site_q = (
         select(Site.key, Site.name, func.count(func.distinct(Offer.canonical_id)))
         .join(Offer, Offer.site_id == Site.id)
-        .where(Offer.canonical_id.in_(ids), Offer.is_active.is_(True))
+        .where(Offer.canonical_id.in_(match.ids(without="offer")), Offer.is_active.is_(True))
+    )
+    if match.direct_only:
+        site_q = site_q.where(Site.needs_agent.is_(False))
+    if match.max_moq is not None:
+        site_q = site_q.where(Offer.moq <= match.max_moq)
+    sites = session.execute(
+        site_q
         .group_by(Site.id)
         .order_by(func.count(func.distinct(Offer.canonical_id)).desc())
     ).all()
 
-    prices = []
-    for label, lo, hi in PRICE_BUCKETS:
-        stmt = select(func.count(CanonicalProduct.id)).where(
-            CanonicalProduct.id.in_(ids), CanonicalProduct.best_price_usd.is_not(None)
-        )
+    # One pass for every bucket. Bounds match the price filter the facet links to
+    # (min <= price <= max), so the count is what the click returns.
+    bucket_cols = []
+    for _label, lo, hi in PRICE_BUCKETS:
+        cond = [CanonicalProduct.best_price_usd.is_not(None)]
         if lo is not None:
-            stmt = stmt.where(CanonicalProduct.best_price_usd >= lo)
+            cond.append(CanonicalProduct.best_price_usd >= lo)
         if hi is not None:
-            stmt = stmt.where(CanonicalProduct.best_price_usd < hi)
-        count = int(session.scalar(stmt) or 0)
-        if count:
-            prices.append({"label": label, "min": lo, "max": hi, "count": count})
+            cond.append(CanonicalProduct.best_price_usd <= hi)
+        bucket_cols.append(func.sum(case((and_(*cond), 1), else_=0)))
+    row = session.execute(
+        select(*bucket_cols).where(CanonicalProduct.id.in_(match.ids(without="price")))
+    ).one()
+    prices = [
+        {"label": label, "min": lo, "max": hi, "count": int(n or 0)}
+        for (label, lo, hi), n in zip(PRICE_BUCKETS, row)
+        if n
+    ]
 
     return {
         "brands": [{"name": b, "count": int(c)} for b, c in brands if b],
@@ -531,7 +618,7 @@ def search_page(
     session: Session = Depends(db),
 ):
     f = _filters(request)
-    products, total = query_products(
+    match = product_match(
         session,
         q=q,
         site_key=f["site"],
@@ -540,10 +627,9 @@ def search_page(
         max_moq=_as_int(f["max_moq"]),
         direct_only=f["direct_only"],
         brand=f["brand"],
-        sort=f["sort"],
-        page=page,
     )
-    facets = compute_facets(session, [p.id for p in products])
+    products, total = query_products(session, match=match, sort=f["sort"], page=page)
+    facets = compute_facets(session, match)
     # Thin results are the signal that nobody has crawled this yet. Ask for a
     # crawl; it runs in the background and this response does not wait for it.
     live = request_crawl(q, local_results=total, client=_client_key(request)) if q else None
@@ -576,7 +662,7 @@ def category_page(
         raise HTTPException(404, f"No such category: {path}")
 
     f = _filters(request)
-    products, total = query_products(
+    match = product_match(
         session,
         q=f["q"],
         category_path=path,
@@ -586,10 +672,11 @@ def category_page(
         max_moq=_as_int(f["max_moq"]),
         direct_only=f["direct_only"],
         brand=f["brand"],
-        sort=f["sort"] if f["sort"] != "relevance" else "sites",
-        page=page,
     )
-    facets = compute_facets(session, [p.id for p in products])
+    products, total = query_products(
+        session, match=match, sort=f["sort"] if f["sort"] != "relevance" else "sites", page=page
+    )
+    facets = compute_facets(session, match)
 
     children = session.scalars(
         select(Category).where(Category.parent_id == category.id).order_by(Category.sort_order)
