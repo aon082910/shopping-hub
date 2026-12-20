@@ -214,6 +214,15 @@ its own history, so it distinguishes *broken* (worked last week, zero today) fro
 *idle* (never worked), and exits non-zero when something needs attention -- which
 makes it a clean **User Scripts** cron job.
 
+```bash
+docker exec -u 99:100 shopping-hub python -m sourcehub.cli rebuild-products --dry-run
+```
+
+`rebuild-products` recomputes every product's prices, counts, specs and title from its
+listings. Products normally update only when one of their listings is crawled again, so
+run it once after an update that fixes how products are summed up. `--dry-run` only reports;
+drop it to save. It commits in batches, so it is safe while the app is running.
+
 ---
 
 ## Scheduled crawling
