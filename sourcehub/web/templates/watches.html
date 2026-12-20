@@ -3,7 +3,7 @@
 
 {% macro url_host(u) -%}
   {%- set rest = u.split('://', 1)[-1] -%}
-  {{- rest.split('/', 1)[0].split('@')[-1] -}}
+  {{- rest.split('/', 1)[0].split('?', 1)[0].split('#', 1)[0].split('@')[-1] -}}
 {%- endmacro %}
 
 {% block content %}
@@ -57,6 +57,7 @@
           {% if w.label or not w.enabled %}
             <div class="muted small">{{ w.label or '' }}{% if w.label and not w.enabled %} &middot; {% endif %}{% if not w.enabled %}paused{% endif %}</div>
           {% endif %}
+          <div class="muted small show-sm">Alerts to {% if w.notify_url %}{{ url_host(w.notify_url) }}{% else %}the server log{% endif %}</div>
         </td>
         <td class="num">
           <span class="show-sm muted">Target </span>{% if w.target_usd %}${{ '%.2f'|format(w.target_usd) }}{% else %}<span class="dash">&mdash;</span>{% endif %}
@@ -64,7 +65,8 @@
         <td class="num">
           {% if w.current_usd %}
             <span class="show-sm muted">Lowest now </span><b class="{{ 'hit' if w.hit }}">${{ '%.2f'|format(w.current_usd) }}</b>
-            <div class="muted small">{% if w.hit %}at target &middot; {% endif %}{{ w.current_site or '' }}</div>
+            {% if w.hit %}<div class="small hit">at target</div>{% endif %}
+            {% if w.current_site %}<div class="muted small">{{ w.current_site }}</div>{% endif %}
           {% else %}<span class="dash" title="No site lists a price right now">&mdash;</span>{% endif %}
         </td>
         <td class="small hide-sm">

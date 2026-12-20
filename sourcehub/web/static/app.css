@@ -412,6 +412,7 @@ details.box:not([open]) > summary { border-bottom: 0; border-radius: var(--radiu
   .stack-sm .cell-action { width: auto; text-align: left; }
   .stack-sm .order-cell { flex-direction: row; }
   .stack-sm .btn-row { justify-content: flex-start; }
+  .stack-sm .btn, .cell-action .btn { min-height: 44px; }
   .stack-sm td.num, .stack-sm .score-cell { text-align: left; }
   .show-sm { display: inline; }
 }
