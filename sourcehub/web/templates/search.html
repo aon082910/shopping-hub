@@ -208,12 +208,10 @@
     </div>
 
     {% if pages > 1 %}
-    {% set base = request.url.remove_query_params('page') %}
-    {% set joiner = '&' if '?' in base|string else '?' %}
     <nav class="box-foot pager" aria-label="Pages">
-      {% if page > 1 %}<a href="{{ base }}{{ joiner }}page={{ page - 1 }}">Previous</a>{% else %}<span class="dash">Previous</span>{% endif %}
+      {% if page > 1 %}<a href="{{ rel(request.url.include_query_params(page=page - 1)) }}">Previous</a>{% else %}<span class="dash">Previous</span>{% endif %}
       <span>Page {{ page }} of {{ '{:,}'.format(pages) }}</span>
-      {% if page < pages %}<a href="{{ base }}{{ joiner }}page={{ page + 1 }}">Next</a>{% else %}<span class="dash">Next</span>{% endif %}
+      {% if page < pages %}<a href="{{ rel(request.url.include_query_params(page=page + 1)) }}">Next</a>{% else %}<span class="dash">Next</span>{% endif %}
     </nav>
     {% endif %}
 
