@@ -1,100 +1,116 @@
 {% extends "base.html" %}
 {% block title %}Bulk sourcing — Shopping Hub{% endblock %}
 
-{% block content %}
-<div class="results-head"><h1>Bulk sourcing</h1></div>
+{% macro usd(v) -%}${{ '{:,.2f}'.format(v) }}{%- endmacro %}
 
-<div class="panel">
-  <p class="muted" style="margin-top:0">
-    Paste a parts list and get the cheapest source for each line. One item per line;
-    quantity optional and either side &mdash; <code>esp32 devkit x10</code>,
-    <code>10 x esp32 devkit</code> or <code>esp32 devkit, 10</code> all work.
+{% block content %}
+<div class="pagehead">
+  <h1>Bulk sourcing</h1>
+  {% if result %}
+  <p class="summary-line">
+    <b>{{ result.matched_lines }}</b> of {{ result.lines|length }} line{{ '' if result.lines|length == 1 else 's' }} found &middot;
+    total <b>{{ usd(result.total_usd) }}</b>
+    {% if result.agent_lines %}&middot; <b>{{ result.agent_lines }}</b> need{{ 's' if result.agent_lines == 1 }} an agent{% endif %}
+    {% if result.undisclosed_shipping %}&middot; <b>{{ result.undisclosed_shipping }}</b> without listed shipping{% endif %}
   </p>
+  {% else %}
+  <p class="summary-line">Paste a parts list to find the cheapest source for each line.</p>
+  {% endif %}
+</div>
+
+<section class="box">
+  <div class="box-head">
+    <h2>Parts list</h2>
+    <small>one item per line; quantity before or after the name</small>
+  </div>
   <form method="post" action="/bom">
-    <textarea name="lines" rows="8" class="bomtext"
-      placeholder="usb c hub x5&#10;power bank 20000mah, 2&#10;3 x dash cam">{{ raw_text }}</textarea>
-    <div class="bomctl">
+    <div class="box-body">
+      <textarea name="lines" rows="8" class="bomtext" aria-label="Parts list"
+        placeholder="usb c hub x5&#10;power bank 20000mah, 2&#10;3 x dash cam">{{ raw_text }}</textarea>
+    </div>
+    <div class="box-foot bomctl">
       <label class="checkline">
         <input type="checkbox" name="direct_only" value="1" {{ 'checked' if direct_only }}>
         Only sites that ship to the US without an agent
       </label>
-      <button class="btn btn-primary" type="submit">Price it</button>
-      {% if result %}
-      <button class="btn" type="submit" name="fmt" value="csv">Download CSV</button>
-      {% endif %}
+      <span class="bomctl-buttons">
+        {% if result %}
+        <button class="btn" type="submit" name="fmt" value="csv">Download CSV</button>
+        {% endif %}
+        <button class="btn btn-primary" type="submit">Find prices</button>
+      </span>
     </div>
   </form>
-</div>
+</section>
 
 {% if result %}
-<h2 class="section-head">Result
-  <small>cheapest <b>landed</b> cost per line &mdash; unit price &times; order quantity, plus shipping</small></h2>
-
-<div class="statrow">
-  <div class="stat"><b>${{ '%.2f'|format(result.total_usd) }}</b><span>total</span></div>
-  <div class="stat"><b>{{ result.matched_lines }}/{{ result.lines|length }}</b><span>lines sourced</span></div>
-  {% if result.agent_lines %}
-  <div class="stat"><b>{{ result.agent_lines }}</b><span>need an agent</span></div>{% endif %}
-  {% if result.undisclosed_shipping %}
-  <div class="stat"><b>{{ result.undisclosed_shipping }}</b><span>shipping not listed</span></div>{% endif %}
-</div>
-
-<div class="tablewrap">
-<table class="table">
-  <thead><tr>
-    <th>Line</th><th class="num">Need</th><th class="num">Order</th>
-    <th>Best source</th><th class="num">Unit</th><th class="num">MOQ</th>
-    <th class="num">Ship</th><th class="num">Line total</th>
-  </tr></thead>
-  <tbody>
-    {% for ln in result.lines %}
-    <tr class="{{ '' if ln.matched else 'row-miss' }}">
-      <td>
-        <b>{{ ln.query }}</b>
-        {% if ln.note %}<div class="native">{{ ln.note }}</div>{% endif %}
-      </td>
-      <td class="num">{{ ln.qty }}</td>
-      <td class="num">
-        {% if ln.matched %}{{ ln.order_qty }}
-          {% if ln.overage %}<div class="native">+{{ ln.overage }} forced</div>{% endif %}
-        {% else %}&mdash;{% endif %}
-      </td>
-      <td>
-        {% if ln.matched %}
-          <a href="/product/{{ ln.product.slug }}">{{ ln.product.title_en[:60] }}</a>
-          <div class="native">{{ ln.site_name }}
-            {% if ln.needs_agent %}<span class="tag tag-warn">agent</span>{% endif %}</div>
-        {% else %}<span class="muted">not found in the catalog</span>{% endif %}
-      </td>
-      <td class="num">{% if ln.unit_usd %}${{ '%.2f'|format(ln.unit_usd) }}{% else %}&mdash;{% endif %}</td>
-      <td class="num">{% if ln.matched %}{{ ln.moq }}{% else %}&mdash;{% endif %}</td>
-      <td class="num">
-        {% if ln.shipping_usd is not none %}${{ '%.2f'|format(ln.shipping_usd) }}
-        {% elif ln.matched %}<span class="muted">n/l</span>
-        {% else %}&mdash;{% endif %}
-      </td>
-      <td class="num">
-        {% if ln.line_total_usd %}<b>${{ '%.2f'|format(ln.line_total_usd) }}</b>
-        {% else %}&mdash;{% endif %}
-      </td>
-    </tr>
-    {% endfor %}
-    <tr><td colspan="7" class="num"><b>Total</b></td>
-        <td class="num"><b>${{ '%.2f'|format(result.total_usd) }}</b></td></tr>
-  </tbody>
-</table>
-</div>
-
-<p class="muted small" style="margin-top:14px">
-  Totals use landed cost, never unit price &mdash; a line at $0.90 with MOQ 500 is a
-  $450 commitment. Where a line needs fewer units than the minimum order, the forced
-  overage is shown rather than hidden.
-  {% if result.undisclosed_shipping %}
-  <b>{{ result.undisclosed_shipping }}</b> line(s) come from sites that do not publish
-  shipping before checkout, so the real total is higher than shown.{% endif %}
-  {% if result.agent_lines %}
-  <b>{{ result.agent_lines }}</b> line(s) are domestic-China listings: add forwarding
-  agent fees and international freight.{% endif %}
-</p>
+<section class="box">
+  <div class="box-head">
+    <h2>Cheapest source per line</h2>
+    <small>landed cost: unit price &times; order quantity, plus shipping</small>
+  </div>
+  <div class="tablewrap">
+  <table class="table bomtable">
+    <thead><tr>
+      <th>Line</th><th class="num">Need</th><th class="num hide-sm">Order</th>
+      <th>Cheapest source</th><th class="num hide-sm">Unit price</th><th class="num hide-sm">Min. order</th>
+      <th class="num hide-sm">Shipping</th><th class="num">Line total</th>
+    </tr></thead>
+    <tbody>
+      {% for ln in result.lines %}
+      <tr>
+        <td>{{ ln.query }}</td>
+        <td class="num">{{ '{:,}'.format(ln.qty) }}
+          {% if ln.matched and ln.overage %}<div class="native show-sm-block">order {{ '{:,}'.format(ln.order_qty) }}</div>{% endif %}</td>
+        <td class="num hide-sm">
+          {% if ln.matched %}{{ '{:,}'.format(ln.order_qty) }}
+            {% if ln.overage %}<div class="native">{{ ln.overage }} more than needed</div>{% endif %}
+          {% else %}<span class="dash">&mdash;</span>{% endif %}
+        </td>
+        <td>
+          {% if ln.matched %}
+            <a class="t-title" href="/product/{{ ln.product.slug }}">{{ ln.product.title_en }}</a>
+            <div class="native">{{ ln.site_name }}
+              {% if ln.needs_agent %}<span class="tag tag-warn">agent needed</span>{% endif %}</div>
+          {% else %}
+            <span class="tag tag-warn">not found</span>
+            <span class="muted small">no priced listing matches this line</span>
+          {% endif %}
+        </td>
+        <td class="num hide-sm">{% if ln.unit_usd %}{{ usd(ln.unit_usd) }}{% else %}<span class="dash">&mdash;</span>{% endif %}</td>
+        <td class="num hide-sm">{% if ln.matched %}{{ '{:,}'.format(ln.moq) }}{% else %}<span class="dash">&mdash;</span>{% endif %}</td>
+        <td class="num hide-sm">
+          {% if ln.shipping_usd is not none %}{{ usd(ln.shipping_usd) }}
+          {% elif ln.matched %}<span class="dash" title="The site does not list shipping">&mdash;</span>
+          {% else %}<span class="dash">&mdash;</span>{% endif %}
+        </td>
+        <td class="num">
+          {% if ln.line_total_usd %}<b>{{ usd(ln.line_total_usd) }}</b>{% else %}<span class="dash">&mdash;</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr>
+        <td colspan="2"><b>Total</b></td>
+        <td class="hide-sm"></td><td></td>
+        <td class="hide-sm"></td><td class="hide-sm"></td><td class="hide-sm"></td>
+        <td class="num"><b>{{ usd(result.total_usd) }}</b></td>
+      </tr>
+    </tfoot>
+  </table>
+  </div>
+  <div class="box-foot muted small">
+    Totals use landed cost, so a $0.90 part with a minimum order of 500 counts as $450.
+    {% if result.undisclosed_shipping %}
+      {{ result.undisclosed_shipping }} line{{ '' if result.undisclosed_shipping == 1 else 's' }} come from sites that do not list
+      shipping, so the real total is higher.
+    {% endif %}
+    {% if result.agent_lines %}
+      {{ result.agent_lines }} line{{ '' if result.agent_lines == 1 else 's' }} need a forwarding agent; add the agent's fees and
+      international shipping.
+    {% endif %}
+  </div>
+</section>
 {% endif %}
 {% endblock %}

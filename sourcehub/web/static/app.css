@@ -116,14 +116,6 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 .section-head small { font-weight: 400; font-size: 13px; color: var(--ink-soft); }
 
 /* Summary strip (admin, bulk). One bordered strip, not separate tiles. */
-.statrow {
-  display: flex; flex-wrap: wrap; margin: 16px 0 8px;
-  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
-}
-.stat { padding: 8px 16px; border-right: 1px solid var(--line); }
-.stat:last-child { border-right: 0; }
-.stat b { display: block; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.stat span { color: var(--ink-soft); font-size: 12px; }
 
 /* --------------------------------------------------------------- home page */
 .home {
@@ -398,7 +390,7 @@ details.box:not([open]) > summary { border-bottom: 0; border-radius: var(--radiu
 .cell-action form { margin: 0; }
 .run-error { max-width: 320px; white-space: normal; margin-top: 4px; }
 .signals { max-width: 240px; }
-.show-sm { display: none; }
+.show-sm, .show-sm-block { display: none; }
 .btn-row { display: flex; gap: 4px; justify-content: flex-end; }
 .btn-row form { margin: 0; }
 .help-list { margin: 0; padding: 12px 16px 12px 32px; }
@@ -412,9 +404,9 @@ details.box:not([open]) > summary { border-bottom: 0; border-radius: var(--radiu
   .stack-sm .cell-action { width: auto; text-align: left; }
   .stack-sm .order-cell { flex-direction: row; }
   .stack-sm .btn-row { justify-content: flex-start; }
-  .stack-sm .btn, .cell-action .btn { min-height: 44px; }
   .stack-sm td.num, .stack-sm .score-cell { text-align: left; }
   .show-sm { display: inline; }
+  .show-sm-block { display: block; }
 }
 .signals span { white-space: nowrap; }
 .sparkline { width: 100%; height: 96px; color: var(--accent); }
@@ -461,8 +453,9 @@ details.box:not([open]) > summary { border-bottom: 0; border-radius: var(--radiu
   border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--panel); color: var(--ink); resize: vertical;
 }
-.bomctl { display: flex; align-items: center; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
-.row-miss td { background: var(--warn-bg); }
+.bomctl { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.bomctl-buttons { display: flex; gap: 8px; }
+.bomtable tfoot td { border-top: 1px solid var(--line); border-bottom: 0; background: var(--head); }
 
 /* ----------------------------------------------------------------- facets */
 .facets { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
@@ -527,3 +520,12 @@ details.box:not([open]) > summary { border-bottom: 0; border-radius: var(--radiu
 .notice-ok  { border-left: 3px solid var(--accent); }
 .notice-bad { border-left: 3px solid var(--warn-ink); }
 .agent-row .notice { margin: 0; padding: 0; border: 0; background: none; color: var(--warn-ink); }
+
+/* Last in the file so these win over the base rules above. */
+@media (max-width: 760px) {
+  /* DESIGN.md: touch targets 44px on narrow screens, whatever the pointer. */
+  .btn, .btn-sm { height: 44px; line-height: 42px; }
+  .checkline input { width: 20px; height: 20px; }
+  .box-head { flex-wrap: wrap; row-gap: 2px; }
+  .box-head h2 { white-space: nowrap; }
+}
