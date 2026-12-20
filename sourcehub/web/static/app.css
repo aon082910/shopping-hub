@@ -109,12 +109,6 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 .summary-line { margin: 0; color: var(--ink-soft); font-size: 13px; font-variant-numeric: tabular-nums; }
 .summary-line b { color: var(--ink); font-weight: 600; }
 
-.section-head {
-  font-size: 16px; margin: 32px 0 12px; display: flex; align-items: baseline;
-  gap: 12px; flex-wrap: wrap;
-}
-.section-head small { font-weight: 400; font-size: 13px; color: var(--ink-soft); }
-
 /* Summary strip (admin, bulk). One bordered strip, not separate tiles. */
 
 /* --------------------------------------------------------------- home page */
@@ -148,7 +142,7 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 .t-thumb { width: 56px; }
 .t-title {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-  color: var(--ink); max-width: 520px;
+  color: var(--ink); max-width: 520px; overflow-wrap: anywhere;
 }
 a.t-title:hover { color: var(--accent); }
 .dash { color: var(--ink-soft); }
@@ -175,19 +169,7 @@ a.t-title:hover { color: var(--accent); }
 .subcat i { font-style: normal; color: var(--ink-soft); font-size: 12px; font-variant-numeric: tabular-nums; }
 .subcat-empty { color: var(--ink-soft); }
 
-/* ------------------------------------------------------------------- cards */
-/* Product tiles on search and image search. A photo grid is the one place a tile fits. */
-.grid {
-  display: grid; gap: 12px;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-}
-.card {
-  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
-  overflow: hidden; display: flex; flex-direction: column; color: var(--ink);
-}
-.card:hover { border-color: var(--accent); text-decoration: none; }
-.card-img { position: relative; aspect-ratio: 1; background: var(--panel); }
-.card-img img { width: 100%; height: 100%; object-fit: contain; }
+/* ---------------------------------------------------------- empty images */
 .noimg {
   width: 100%; height: 100%; display: grid; place-items: center;
   color: var(--ink-soft); font-size: 12px; background: var(--quiet-bg);
@@ -199,24 +181,6 @@ a.t-title:hover { color: var(--accent); }
   width: 44px; height: 44px; flex: none; object-fit: cover;
   border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--quiet-bg);
 }
-.badge-save {
-  position: absolute; top: 8px; left: 8px; background: var(--panel); color: var(--ink);
-  border: 1px solid var(--line);
-  font-size: 11px; font-weight: 600; padding: 2px 6px; border-radius: var(--radius-sm);
-}
-.card-body { padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 4px; }
-.card-title {
-  font-size: 13px; line-height: 1.4; height: 3.7em; overflow: hidden;
-  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
-}
-.card-price strong { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.strike { color: var(--ink-soft); text-decoration: line-through; font-size: 12px; margin-left: 4px; }
-.card-meta { display: flex; flex-wrap: wrap; gap: 4px; }
-.chip {
-  background: var(--quiet-bg); color: var(--quiet-ink);
-  font-size: 11px; padding: 2px 6px; border-radius: var(--radius-sm);
-}
-.chip-quiet { opacity: .85; }
 
 /* ----------------------------------------------------------------- layout */
 .layout { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 24px; align-items: start; }
@@ -237,18 +201,12 @@ a.t-title:hover { color: var(--accent); }
 .checkline { display: flex; align-items: center; gap: 8px; font-weight: 400 !important; color: var(--ink) !important; }
 .checkline input { width: auto; height: auto; }
 
-.results-head { display: flex; align-items: baseline; gap: 12px; margin: 24px 0 12px; }
-.results-head h1 { font-size: 20px; margin: 0; }
 .crumbs { display: flex; gap: 8px; font-size: 13px; color: var(--ink-soft); padding: 16px 0 0; flex-wrap: wrap; }
 
 .pager { display: flex; gap: 16px; align-items: center; justify-content: center; margin: 32px 0; }
 .box-foot.pager { margin: 0; justify-content: space-between; font-variant-numeric: tabular-nums; }
 
 /* ------------------------------------------------------------------ panels */
-.panel {
-  background: var(--panel); border: 1px solid var(--line);
-  border-radius: var(--radius); padding: 16px;
-}
 .empty-state h2 { margin-top: 0; font-size: 16px; }
 .prose { line-height: 1.6; white-space: pre-wrap; }
 pre {
@@ -320,7 +278,6 @@ pre {
   font-size: 11px; padding: 2px 6px; border-radius: var(--radius-sm);
   white-space: nowrap; font-weight: 600;
 }
-.tag-ok { background: var(--quiet-bg); color: var(--quiet-ink); }
 .tag-warn { background: var(--warn-bg); color: var(--warn-ink); }
 .tag-quiet { background: var(--quiet-bg); color: var(--quiet-ink); }
 
@@ -337,8 +294,6 @@ pre {
   border: 1px solid var(--line); border-radius: var(--radius-sm); flex: 0 0 auto;
 }
 .summary h1 { font-size: 20px; margin: 0 0 8px; line-height: 1.35; }
-.idline { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--ink-soft); margin-bottom: 16px; }
-.idline b { color: var(--ink); font-weight: 600; }
 .pricebox {
   background: var(--panel); border: 1px solid var(--line);
   border-radius: var(--radius); padding: 16px;
@@ -357,6 +312,9 @@ pre {
 }
 .facts dt { color: var(--ink-soft); font-size: 13px; }
 .facts dd { margin: 0; font-variant-numeric: tabular-nums; }
+.facts-plain { padding: 0; border: 0; background: none; }
+/* Supplier facts: two pairs per row on wide screens, so the box is not mostly empty. */
+@media (min-width: 861px) { .facts-2col { grid-template-columns: max-content 1fr max-content 1fr; } }
 .facts .bigprice { margin-right: 8px; line-height: 1; }
 .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 
@@ -540,6 +498,8 @@ details.box:not([open]) > summary { border-bottom: 0; border-radius: var(--radiu
   .imgform { flex-direction: column; align-items: stretch; }
   .imgform input[type="url"] { min-width: 0; min-height: 44px; }
   .imgform input[type="file"]::file-selector-button { min-height: 44px; padding: 0 12px; }
+  .table th, .table td { padding: 8px; }
+  .t-thumb { width: 40px; }
   .t-photo { width: 56px; }
   .photo { width: 48px; height: 48px; }
 }
