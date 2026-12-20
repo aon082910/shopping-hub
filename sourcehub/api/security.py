@@ -1,4 +1,4 @@
-"""Sign-in for the web app (AoN Sign-In Spec 1.0.1).
+"""Sign-in for the web app (AoN Sign-In Spec 1.0.2).
 
 Every page, the JSON API, the CSV exports and ``/media`` need a signed-in session. Open
 without one: ``/login``, ``/setup``, ``/logout``, ``/healthz`` and ``/static/``.

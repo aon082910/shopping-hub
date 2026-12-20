@@ -1,4 +1,4 @@
-# Vendored from aon-signin v1.0.1 (92eb229), AoN Sign-In Spec 1.0.1. Do not edit here: fix it in aon-signin and copy again.
+# Vendored from aon-signin v1.0.2 (e1d5e4d), AoN Sign-In Spec 1.0.2. Do not edit here: fix it in aon-signin and copy again.
 """Password hashing and checking (S-PASS-1..5). Port of go/signin/hash.go."""
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
 """Run the vendored aon_signin module's own tests, including every shared conformance case.
 
-The module (sourcehub/aon_signin/, from aon-signin v1.0.1) ships pytest tests that read
+The module (sourcehub/aon_signin/, from aon-signin v1.0.2) ships pytest tests that read
 testdata/cases.json. CI runs each tests/test_*.py as a plain script, so this file hands the
 vendored package to pytest. It fails (never skips) when pytest or cases.json is missing.
 """

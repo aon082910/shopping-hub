@@ -1,4 +1,4 @@
-# Vendored from aon-signin v1.0.1 (92eb229), AoN Sign-In Spec 1.0.1. Do not edit here: fix it in aon-signin and copy again.
+# Vendored from aon-signin v1.0.2 (e1d5e4d), AoN Sign-In Spec 1.0.2. Do not edit here: fix it in aon-signin and copy again.
 """Shared cases from conformance/cases.json. Every case must pass.
 
 In this repo the cases live in ../../conformance/. In an app's vendored copy, put cases.json in
