@@ -6,11 +6,18 @@ the app still works if you point SOURCEHUB_DB_URL at Postgres.
 The index is maintained explicitly at ingest time rather than by triggers -- we want
 to index the *English* title plus the raw title plus brand/model/specs as one blob,
 which is a computed document, not a straight column mirror.
+
+Each row's rowid is its product id, so refreshing or dropping one product is a
+rowid lookup. ``product_id`` is UNINDEXED in FTS5, so deleting by it scans the
+whole index. The column is kept, filled with the same id, so searches and older
+versions of the app still read and write the same table.
 """
 
 from __future__ import annotations
 
+import logging
 import re
+import time
 from typing import Any
 
 from sqlalchemy import text
@@ -18,6 +25,8 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from ..util.text import segment_cjk
+
+log = logging.getLogger(__name__)
 
 FTS_DDL = """
 CREATE VIRTUAL TABLE IF NOT EXISTS product_fts USING fts5(
@@ -56,6 +65,57 @@ def ensure_fts(engine: Engine) -> None:
             conn.execute(text(ddl))
 
 
+_FTS_COLS = "title_en, title_raw, brand, model, identifiers, specs, category_path"
+
+
+def migrate_fts_rowids(engine: Engine) -> None:
+    """Give every FTS row rowid = product_id, once, on an index built before 1.3.6.
+
+    Decided from the data on every start, not from a version flag: if an older
+    version writes to the index again it adds rows with automatic rowids, and the
+    next start puts them right before a rowid delete can hit the wrong row. The
+    check costs a few milliseconds when nothing needs fixing.
+
+    Keeps the newest row per product and drops rows whose product is gone.
+    """
+    if engine.dialect.name != "sqlite":
+        return
+    with engine.begin() as conn:
+        exists = conn.exec_driver_sql(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'product_fts'"
+        ).first()
+        if not exists:
+            return
+        stale = conn.exec_driver_sql(
+            "SELECT 1 FROM product_fts "
+            "WHERE product_id IS NULL OR rowid != product_id LIMIT 1"
+        ).first()
+        if not stale:
+            return
+        started = time.perf_counter()
+        before = conn.exec_driver_sql("SELECT count(*) FROM product_fts").scalar()
+        conn.exec_driver_sql("DROP TABLE IF EXISTS temp.fts_rowid_copy")
+        conn.exec_driver_sql(
+            f"CREATE TEMP TABLE fts_rowid_copy AS "
+            f"SELECT {_FTS_COLS}, product_id FROM product_fts "
+            f"WHERE rowid IN (SELECT max(rowid) FROM product_fts "
+            f"WHERE product_id IS NOT NULL GROUP BY product_id) "
+            f"AND product_id IN (SELECT id FROM canonical_products)"
+        )
+        conn.exec_driver_sql("DELETE FROM product_fts")
+        conn.exec_driver_sql(
+            f"INSERT INTO product_fts (rowid, {_FTS_COLS}, product_id) "
+            f"SELECT product_id, {_FTS_COLS}, product_id FROM fts_rowid_copy"
+        )
+        after = conn.exec_driver_sql("SELECT count(*) FROM fts_rowid_copy").scalar()
+        conn.exec_driver_sql("DROP TABLE temp.fts_rowid_copy")
+    log.info(
+        "search index: set rowid = product_id on %d rows (%d duplicate or orphan "
+        "rows dropped) in %.1f s",
+        after, before - after, time.perf_counter() - started,
+    )
+
+
 def index_product(session: Session, product) -> None:
     """Insert/refresh one canonical product in the FTS index."""
     if not is_sqlite(session.get_bind()):
@@ -74,13 +134,12 @@ def index_product(session: Session, product) -> None:
     cat_path = product.category.path if product.category else ""
 
     session.execute(
-        text("DELETE FROM product_fts WHERE product_id = :pid"), {"pid": product.id}
+        text("DELETE FROM product_fts WHERE rowid = :pid"), {"pid": product.id}
     )
     session.execute(
         text(
-            "INSERT INTO product_fts "
-            "(title_en, title_raw, brand, model, identifiers, specs, category_path, product_id) "
-            "VALUES (:t, :tr, :b, :m, :i, :s, :c, :pid)"
+            f"INSERT INTO product_fts (rowid, {_FTS_COLS}, product_id) "
+            "VALUES (:pid, :t, :tr, :b, :m, :i, :s, :c, :pid)"
         ),
         {
             "t": product.title_en or "",
@@ -99,7 +158,7 @@ def drop_product(session: Session, product_id: int) -> None:
     if not is_sqlite(session.get_bind()):
         return
     session.execute(
-        text("DELETE FROM product_fts WHERE product_id = :pid"), {"pid": product_id}
+        text("DELETE FROM product_fts WHERE rowid = :pid"), {"pid": product_id}
     )
 
 

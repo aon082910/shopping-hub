@@ -48,6 +48,18 @@ def get_engine():
             cur.close()
 
     _SessionFactory = sessionmaker(bind=_engine, expire_on_commit=False, future=True)
+
+    # Here and not in init_db: several CLI commands write the search index without
+    # calling init_db, and a rowid delete on an unmigrated index hits the wrong row.
+    from .search import migrate_fts_rowids
+
+    try:
+        migrate_fts_rowids(_engine)
+    except Exception:
+        # Try again on the next call instead of handing out an unmigrated engine.
+        _engine.dispose()
+        _engine, _SessionFactory = None, None
+        raise
     return _engine
 
 
