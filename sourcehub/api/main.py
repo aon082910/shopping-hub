@@ -560,21 +560,15 @@ def _as_int(v: str) -> Optional[int]:
 
 
 def _client_key(request: Request) -> str:
-    """Who to charge a live-search crawl to.
+    """Who to charge a live-search crawl to: the same client address sign-in uses.
 
-    Behind a reverse proxy every request arrives from the proxy's address, so the
-    whole internet would share one budget -- hence SOURCEHUB_TRUST_PROXY. It is off
-    by default because the header is caller-supplied: honouring it on a directly
-    exposed instance would let one client mint a new identity per request and make
-    the limit worthless. Only the first hop is read; the rest of the chain is
-    whatever the client felt like appending.
+    The address comes from the socket peer and TRUSTED_PROXIES only (S-NET-3). A
+    forwarding header counts only when the peer is a listed proxy, and then
+    X-Forwarded-For is read from the right, skipping listed proxies, so a caller
+    cannot buy a fresh budget by putting a made-up address at the left of the
+    header. Behind an unlisted proxy every caller shares the proxy's budget.
     """
-    if get_settings().sourcehub_trust_proxy:
-        forwarded = request.headers.get("x-forwarded-for", "")
-        first = forwarded.split(",")[0].strip()
-        if first:
-            return first[:64]
-    return (request.client.host if request.client else "") or "unknown"
+    return client_of(request)[0] or "unknown"
 
 
 # ----------------------------------------------------------------------- pages

@@ -50,6 +50,9 @@ def proxies() -> Proxies:
         p, bad = Proxies.parse(get_settings().trusted_proxies)
         for entry in bad:
             log.warning("TRUSTED_PROXIES: ignoring %r (not an IP or CIDR)", entry)
+        if get_settings().sourcehub_trust_proxy:
+            log.warning("SOURCEHUB_TRUST_PROXY is no longer used; list your reverse proxy "
+                        "in TRUSTED_PROXIES")
         _proxies = p
     return _proxies
 

@@ -335,10 +335,10 @@ live_search:
   # owning the worker all afternoon. Only requests that would really start a
   # crawl count -- repeats and cooled-down keywords are free. 0 disables it.
   #
-  # Callers are identified by source address. Behind a reverse proxy every
-  # request looks like it came from the proxy, so set SOURCEHUB_TRUST_PROXY=true
-  # to read X-Forwarded-For instead -- but only if that proxy is yours, since
-  # the header is otherwise whatever the client typed.
+  # Callers are identified by source address, the same one sign-in uses. Behind
+  # a reverse proxy every request looks like it came from the proxy, so list
+  # that proxy in TRUSTED_PROXIES to read X-Forwarded-For instead -- but only if
+  # that proxy is yours, since the header is otherwise whatever the client typed.
   per_client_hourly: 6
   # Which sites to hit on demand. Empty means every enabled site. Narrowing this
   # to the fast HTTP-only adapters makes results appear sooner.
