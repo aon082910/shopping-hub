@@ -1,4 +1,4 @@
-# Vendored from aon-signin v1.0.1 (92eb229), AoN Sign-In Spec 1.0.1. Do not edit here: fix it in aon-signin and copy again.
+# Vendored from aon-signin v1.0.2 (e1d5e4d), AoN Sign-In Spec 1.0.2. Do not edit here: fix it in aon-signin and copy again.
 """Python reference module for the AoN Sign-In Spec (SPEC.md in the aon-signin repo).
 
 Rule IDs such as S-PASS-1 point at the spec. Same behaviour as the Go module (go/signin) and the
@@ -22,7 +22,7 @@ from .passwords import (
 from .session import SESSION_MAX_AGE, hash_token, new_token, session_cookie, session_cookie_header
 from .setup_code import CROCKFORD, MAX_SETUP_TRIES, SetupBusyError, SetupCode, display_code, normalize_code
 
-SPEC_VERSION = "1.0.1"
+SPEC_VERSION = "1.0.2"
 
 __all__ = [
     "ARGON_MEMORY", "ARGON_THREADS", "ARGON_TIME", "CROCKFORD", "FORWARDING_HEADERS", "Limiter",

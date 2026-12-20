@@ -1,6 +1,6 @@
 """Shared sign-in helpers for the TestClient suites (not a suite itself: no test_ prefix).
 
-Every page now needs a signed-in session (AoN Sign-In Spec 1.0.1). These helpers make a
+Every page now needs a signed-in session (AoN Sign-In Spec 1.0.2). These helpers make a
 TestClient that looks like a browser on the LAN:
 
 * peer 127.0.0.1 -- TestClient's default peer "testclient" is not an IP, so never local;

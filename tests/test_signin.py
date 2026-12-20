@@ -1,4 +1,4 @@
-"""Sign-in flows (AoN Sign-In Spec 1.0.1) through the real app.
+"""Sign-in flows (AoN Sign-In Spec 1.0.2) through the real app.
 
 Covers: upgrade from a 1.2.8-shaped database (data kept, first account added without a
 password), the setup code (log only, local only, single use, S-SETUP-9 keeps the code on a

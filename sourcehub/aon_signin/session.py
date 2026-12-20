@@ -1,4 +1,4 @@
-# Vendored from aon-signin v1.0.1 (92eb229), AoN Sign-In Spec 1.0.1. Do not edit here: fix it in aon-signin and copy again.
+# Vendored from aon-signin v1.0.2 (e1d5e4d), AoN Sign-In Spec 1.0.2. Do not edit here: fix it in aon-signin and copy again.
 """Session and API tokens, session cookie (S-SESS-*, S-TOK-1). Port of go/signin/session.go."""
 
 from __future__ import annotations

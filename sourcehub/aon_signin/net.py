@@ -1,4 +1,4 @@
-# Vendored from aon-signin v1.0.1 (92eb229), AoN Sign-In Spec 1.0.1. Do not edit here: fix it in aon-signin and copy again.
+# Vendored from aon-signin v1.0.2 (e1d5e4d), AoN Sign-In Spec 1.0.2. Do not edit here: fix it in aon-signin and copy again.
 """Client address, trusted proxies and cross-site checks (S-NET-*, S-CSRF-*, S-PROXY-1).
 
 Port of go/signin/net.go and the Origin checks in go/signin/session.go. Framework-neutral: pass
@@ -121,7 +121,7 @@ class Proxies:
         return a is not None and any(a in n for n in self.networks)
 
     def client(self, remote_addr: str, headers: Headers) -> tuple[str, bool]:
-        """Return (client address, is local) for a request (S-NET-3, S-NET-4)."""
+        """Return (client address, is local) for a request (S-NET-3, S-NET-4, S-NET-6)."""
         peer = peer_ip(remote_addr)
         if not self.trusted(peer):
             for name in FORWARDING_HEADERS:
@@ -129,13 +129,22 @@ class Proxies:
                     return peer, False  # forwarded by something we do not trust: never local
             return peer, _is_local(peer)
         client = peer
+        found = False  # the walk reached an entry that is not a trusted proxy: the real client
         for part in reversed(_header(headers, "X-Forwarded-For").split(",")):
             a = _parse_ip(part.strip())
             if a is None:
                 break  # broken header: stop at the last good hop
             client = str(a)
             if not self.trusted(client):
+                found = True
                 break
+        if not found:
+            # S-NET-6 (1.0.2): a trusted proxy forwarded the request, but X-Forwarded-For is missing,
+            # broken or names only trusted proxies, so the real client is unknown: never local.
+            # A trusted peer with no forwarding header at all is the proxy's own request.
+            for name in FORWARDING_HEADERS:
+                if _header(headers, name) != "":
+                    return client, False
         return client, _is_local(client)
 
     def is_https(self, remote_addr: str, headers: Headers, tls: bool = False) -> bool:
