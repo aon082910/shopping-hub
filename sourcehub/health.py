@@ -83,7 +83,7 @@ def adapter_health(session: Session) -> list[SiteHealth]:
         active = int(offer_counts.get(site.id, 0) or 0)
         if not cfg.site(site.key).get("enabled", True):
             out.append(SiteHealth(site.key, site.name, "disabled", 0, 0.0, 0.0, 0,
-                                  None, active, "turned off in config.yaml"))
+                                  None, active, "turned off in settings"))
             continue
 
         runs = session.scalars(
@@ -121,14 +121,15 @@ def adapter_health(session: Session) -> list[SiteHealth]:
             detail = "no listings found, and no history to compare against"
         elif len(runs) <= RECENT_RUNS:
             status = "new"
-            detail = f"only {len(runs)} run(s) so far, averaging {recent_avg:.0f}"
+            detail = (f"{len(runs)} run{'' if len(runs) == 1 else 's'} so far, "
+                      f"about {recent_avg:.0f} listings each")
         elif baseline_avg > 0 and recent_avg < baseline_avg * DEGRADED_RATIO:
             status = "degraded"
             detail = (f"averaging {recent_avg:.0f} vs a baseline of "
                       f"{baseline_avg:.0f} ({recent_avg / baseline_avg:.0%})")
         elif age_days > STALE_AFTER_DAYS:
             status = "ok"
-            detail = f"last crawled {age_days}d ago"
+            detail = f"last crawled {age_days} days ago"
         else:
             status = "ok"
             detail = f"averaging {recent_avg:.0f} listings per run"

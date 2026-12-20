@@ -371,6 +371,7 @@ pre {
 
 /* Sections stacked straight under <main> (product page) get the standard gap. */
 main > .box { margin-top: 24px; }
+main > .pagehead + .box { margin-top: 0; }
 .box-rule { border-bottom: 1px solid var(--line); }
 .box-rule .muted.small { margin-top: 4px; }
 .plain-list { margin: 8px 0 0; padding-left: 16px; }
@@ -386,6 +387,30 @@ details.box:not([open]) > summary { border-bottom: 0; border-radius: var(--radiu
   border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--ink);
 }
 .admin-tools p { flex-basis: 100%; margin: 0; }
+
+/* Admin */
+.box-warn { border-color: var(--warn-ink); }
+.box-warn .box-head { background: var(--warn-bg); }
+.box-warn .box-head h2 { color: var(--warn-ink); }
+.box-warn .plain-list { margin: 0; padding: 12px 16px 12px 32px; }
+.actions-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.cell-action { width: 1%; white-space: nowrap; text-align: right; }
+.cell-action form { margin: 0; }
+.run-error { max-width: 320px; white-space: normal; margin-top: 4px; }
+.signals { max-width: 240px; }
+.show-sm { display: none; }
+@media (max-width: 760px) {
+  /* Review rows stack: score, incoming listing, existing product, buttons. */
+  .stack-sm thead { display: none; }
+  .stack-sm tr { display: block; border-bottom: 1px solid var(--line); padding: 8px 0; }
+  .stack-sm td { display: block; border: 0; padding: 4px 12px; text-align: left; }
+  .stack-sm td.hide-sm { display: none; }
+  .stack-sm .cell-action { width: auto; text-align: left; }
+  .stack-sm .order-cell { flex-direction: row; }
+  .stack-sm td.num, .stack-sm .score-cell { text-align: left; }
+  .show-sm { display: inline; }
+}
+.signals span { white-space: nowrap; }
 .sparkline { width: 100%; height: 96px; color: var(--accent); }
 
 /* ----------------------------------------------------------------- buttons */
