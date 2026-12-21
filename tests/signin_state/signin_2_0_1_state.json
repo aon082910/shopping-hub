@@ -1,0 +1,20 @@
+{
+  "about": "Made with the released signin2.py (AoN Sign-In 2.0.1). Test values only, no real account.",
+  "account": "aon0829",
+  "key_hex": "68cfd651d8d4d77effa5e5a17d60efbbdcef8f06bdf03d438c2042ce4cc04c27",
+  "security_text": "{\"backup\": [\"bc0c2840ab9bd726606d18e540c8eb6292917d723b4db5faeafb855fe8edce9a\", \"4bf4eb06d456231dc1821340cd7442982b1b301b472ea5b9dd0051615544f91e\", \"74215a4f99ee3f6533f80991a56614c0ea52596898c7f32dbf912e194f410492\", \"0afc93652605764b52565c5c91be1fb7052f235852d68b5690e56843131a23cd\", \"247ac6e080b4737c36f939ece7448bff4ca2a2a23d65548bcb3bb7b3c191658c\", \"5202928695e3fd2a4acb68c6d30653efad6e2dbf1e328c7781d02bf3306097e4\", \"65bdb299e9d08cd4fae9479351abdafd7f0312112645268245497bf0f4e7cfe5\", \"f39772d13e58fb26970fadc793b408e63d795b950cb03fe49d586453c0d51eea\", \"8ca25fd68cbe911d073e3d59b5083f9de2952f729ae0fe9fc62230d625472585\", \"6736a6f5816cb8578e2b054cb60a861d1507ca835174a4157e6aced95692d72a\"], \"last_step\": 59927249, \"oidc_key\": \"https://idp.example|u-123\", \"secret\": \"mPB2SxV114KaEcmc7FfN7SuHmVYP4NrBpB8KGUwMH7TNj7jn2XRAiE9i74qbVbZ1H6hDSHJ4+c/H8gkr\"}",
+  "totp_secret": "6V5IF32YUALGCA2GTRAU3HITRDWMYYFB",
+  "backup_codes": [
+    "S62Z-ZDQ7-J34J-E66K",
+    "4R7C-V2DV-TPH3-RH43",
+    "0MNV-1B69-N5E4-T86S",
+    "93C9-R3R7-SPGA-K87R",
+    "S5CT-A9Y8-PXXR-RBH2",
+    "MDWS-6WRB-K0J1-SCBE",
+    "QW61-0YTK-X032-Z5VE",
+    "BK88-S2NV-PYRK-EZHZ",
+    "RYKS-KGD7-0V87-HM68",
+    "AHB3-SZ5F-SM7R-5MFR"
+  ],
+  "oidc_key": "https://idp.example|u-123"
+}

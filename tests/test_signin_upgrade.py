@@ -1,7 +1,7 @@
 """A second step, backup codes and SSO link stored by the released 2.0.1 code (signin2.py) still work after the
 update to AoN Sign-In 2.1.0 (aon_signin/one_account.py, seal.py, sso.py).
 
-tests/fixtures/signin_2_0_1_state.json was made by running the released signin2.py once: the 32-byte key file
+tests/signin_state/signin_2_0_1_state.json was made by running the released signin2.py once: the 32-byte key file
 (test values, not a real key), the stored security text, the authenticator secret and the backup codes. The
 stored text and the key file are not changed by 2.1.0 (README, "Upgrading apps from 2.0.2").
 CI runs each tests/test_*.py as a script; this file hands itself to pytest (see the end)."""
@@ -28,7 +28,7 @@ from test_signin2_core import CLIENT, MemStore, flow, sso_round  # noqa: E402
 from test_signin2_web import (COOKIE, PASSWORD, auth, browser, callback, code_step, fresh, login,  # noqa: E402,F401
                               sign_out, stored_security)
 
-OLD = json.loads((_HERE / "fixtures" / "signin_2_0_1_state.json").read_text(encoding="utf-8"))
+OLD = json.loads((_HERE / "signin_state" / "signin_2_0_1_state.json").read_text(encoding="utf-8"))
 
 
 @pytest.fixture
