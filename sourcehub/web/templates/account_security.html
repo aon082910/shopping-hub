@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}Sign-in security - Shopping Hub{% endblock %}
+{% block content %}
+<h1>Sign-in security</h1>
+
+{% if error %}<p class="notice notice-bad" role="alert">{{ error }}</p>{% endif %}
+{% if msg %}<p class="notice notice-ok" role="status">{{ msg }}</p>{% endif %}
+
+{% if codes %}
+<section class="box signin-wide">
+  <div class="box-head"><h2>Backup codes</h2></div>
+  <div class="box-body">
+    <p>Write these down or print them now. Each one works once, in place of an authenticator code.
+      They are not shown again.</p>
+    <ul class="backup-codes">{% for c in codes %}<li><code>{{ c }}</code></li>{% endfor %}</ul>
+    <p><a class="btn btn-primary" href="/account/security">Done</a></p>
+  </div>
+</section>
+
+{% elif enrol %}
+<section class="box signin-wide">
+  <div class="box-head"><h2>Add Shopping Hub to your authenticator app</h2></div>
+  <div class="box-body">
+    {% if enrol.qr %}<p><img class="qr" src="{{ enrol.qr }}" alt="QR code for your authenticator app" width="220" height="220"></p>{% endif %}
+    <p>Scan the code, or type this key into the app by hand:</p>
+    <p><code class="break">{{ enrol.secret }}</code></p>
+    <p class="muted">Address for apps that take one: <code class="break">{{ enrol.uri }}</code></p>
+    <p>The key is shown only now. Then enter the 6-digit code the app shows.</p>
+    <form class="signin-form" method="post" action="/account/security/confirm">
+      <label>Code
+        <input name="code" autocomplete="one-time-code" inputmode="numeric" maxlength="10" required autofocus class="mono"></label>
+      <button class="btn btn-primary" type="submit">Turn on</button>
+    </form>
+    <form method="post" action="/account/security/cancel" class="signout-row">
+      <button class="btn" type="submit">Cancel</button>
+    </form>
+  </div>
+</section>
+
+{% else %}
+<section class="box signin-wide">
+  <div class="box-head"><h2>Second step</h2></div>
+  <div class="box-body">
+    {% if on %}
+    <p>The second step is <b>on</b>. After your password, Shopping Hub asks for a code from your
+      authenticator app. Backup codes left: <b>{{ backup_left }}</b>.</p>
+    <h3>New backup codes</h3>
+    <p class="muted">Replaces every unused backup code.</p>
+    <form class="signin-form" method="post" action="/account/security/backup">
+      <label>Password
+        <input type="password" name="password" autocomplete="current-password" required></label>
+      <label>Authenticator or backup code
+        <input name="code" autocomplete="one-time-code" maxlength="40" required class="mono"></label>
+      <button class="btn" type="submit">Make new backup codes</button>
+    </form>
+    <h3>Turn off</h3>
+    <form class="signin-form" method="post" action="/account/security/off">
+      <label>Password
+        <input type="password" name="password" autocomplete="current-password" required></label>
+      <label>Authenticator or backup code
+        <input name="code" autocomplete="one-time-code" maxlength="40" required class="mono"></label>
+      <button class="btn" type="submit">Turn the second step off</button>
+    </form>
+    {% else %}
+    <p>The second step is <b>off</b>. With it on, signing in needs your password and a code from an
+      authenticator app on your phone (for example Aegis, 2FAS, Google Authenticator or 1Password).</p>
+    <form class="signin-form" method="post" action="/account/security/on">
+      <label>Password
+        <input type="password" name="password" autocomplete="current-password" required></label>
+      <button class="btn btn-primary" type="submit">Set up the second step</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+
+{% if sso %}
+<section class="box signin-wide">
+  <div class="box-head"><h2>Single sign-on</h2></div>
+  <div class="box-body">
+    {% if link_ready %}
+    <p>Confirmed. Sign in at your provider as the person who should open this account.</p>
+    <p><a class="btn btn-primary" href="/auth/oidc/link">Continue to the provider</a></p>
+    {% elif linked %}
+    <p>Single sign-on is <b>linked</b> to this account.
+      {% if provider_2fa %}Signing in that way skips Shopping Hub's own second step, because the provider asks for its own.
+      {% else %}Shopping Hub still asks for its own second step after it.{% endif %}</p>
+    <form class="signin-form" method="post" action="/account/security/unlink">
+      <label>Password
+        <input type="password" name="password" autocomplete="current-password" required></label>
+      <label>Authenticator code
+        <input name="code" autocomplete="one-time-code" inputmode="numeric" maxlength="10" class="mono"></label>
+      <button class="btn" type="submit">Remove the link</button>
+    </form>
+    {% elif not on %}
+    <p>Single sign-on is set up but not linked to this account. Turn the second step on first.</p>
+    {% elif not password_session %}
+    <p>Sign in with your password to link single sign-on.</p>
+    {% else %}
+    <p>Link this account to your sign-in at the provider. Confirm with your password and a current
+      authenticator code (a backup code does not work here).</p>
+    <form class="signin-form" method="post" action="/account/security/link">
+      <label>Password
+        <input type="password" name="password" autocomplete="current-password" required></label>
+      <label>Authenticator code
+        <input name="code" autocomplete="one-time-code" inputmode="numeric" maxlength="10" required class="mono"></label>
+      <button class="btn btn-primary" type="submit">Link single sign-on</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+{% endif %}
+
+<p><a href="/account">Back to account</a></p>
+{% endblock %}

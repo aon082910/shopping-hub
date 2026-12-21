@@ -1,4 +1,4 @@
-# Vendored from aon-signin v1.0.2 (e1d5e4d), AoN Sign-In Spec 1.0.2. Do not edit here: fix it in aon-signin and copy again.
+# Vendored from aon-signin v2.0.1 (9910205), AoN Sign-In Spec 2.0.1. Do not edit here: fix it in aon-signin and copy again.
 """Password hashing and checking (S-PASS-1..5). Port of go/signin/hash.go."""
 
 from __future__ import annotations
@@ -8,6 +8,7 @@ import hashlib
 import hmac
 import re
 import secrets
+from typing import NamedTuple
 
 import bcrypt
 from argon2.low_level import Type, hash_secret_raw
@@ -59,11 +60,23 @@ def hash_password(pw: str) -> str:
     return f"$argon2id$v=19$m={ARGON_MEMORY},t={ARGON_TIME},p={ARGON_THREADS}${_b64(salt)}${_b64(key)}"
 
 
-def verify(pw: str, stored: str) -> tuple[bool, bool]:
+class ArgonCost(NamedTuple):
+    """An argon2id cost: memory in KiB, time (passes) and threads (S-PASS-7)."""
+
+    memory: int
+    time: int
+    threads: int
+
+
+def verify(pw: str, stored: str, max_cost: ArgonCost | None = None) -> tuple[bool, bool]:
     """Check pw against a stored hash in any supported format (S-PASS-2).
 
     Returns (ok, needs_rehash). needs_rehash is True when the hash should be replaced with
     hash_password(pw) after a successful sign-in (S-PASS-3). Never raises on a bad hash.
+
+    With max_cost (S-PASS-6, S-PASS-7: the stored hash may come from code the app does not trust), only
+    argon2id is accepted, and a hash whose memory, time or threads is above max_cost, or whose salt or
+    key is longer than 64 bytes, gives (False, False) before any cost is spent.
     """
     try:
         p = _utf8(pw)
@@ -71,6 +84,12 @@ def verify(pw: str, stored: str) -> tuple[bool, bool]:
         return False, False
     if len(p) > MAX_PASSWORD_LEN * 4:
         return False, False
+    if max_cost is not None:
+        try:
+            if not _within(stored, max_cost):
+                return False, False
+        except Exception:
+            return False, False
     try:
         if stored.startswith("$argon2id$"):
             return _verify_argon(p, stored)
@@ -84,6 +103,19 @@ def verify(pw: str, stored: str) -> tuple[bool, bool]:
     except Exception:
         return False, False
     return False, False
+
+
+def _within(stored: str, max_cost: ArgonCost) -> bool:
+    parts = stored.split("$")
+    if not stored.startswith("$argon2id$") or len(parts) != 6:
+        return False
+    mt = _ARGON_PARAMS.fullmatch(parts[3])
+    if not mt:
+        return False
+    m, t, p = (int(x) for x in mt.groups())
+    if m > max_cost.memory or t > max_cost.time or p > max_cost.threads:
+        return False
+    return len(_decode_b64(parts[4])) <= 64 and len(_decode_b64(parts[5])) <= 64
 
 
 _DUMMY_HASH = hash_password("aon-signin dummy password")

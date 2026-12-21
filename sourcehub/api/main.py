@@ -7,7 +7,8 @@ Pages
     /product/{slug}         the item page: unified specs + every site's price
     /watches                price watches and restock alerts (admin-gated)
     /admin                  crawl history and the match review queue
-    /login /setup /account  sign-in (api/security.py, AoN Sign-In Spec 1.0.2)
+    /login /setup /account  sign-in (api/security.py, AoN Sign-In Spec 2.0.1)
+    /account/security       second step (authenticator app, backup codes) and the SSO link
 
 Everything except /login, /setup, /logout, /healthz and /static needs a signed-in
 session (api/security.py).
@@ -25,6 +26,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import (
@@ -70,6 +72,7 @@ from .security import (
     COOKIE,
     auth,
     client_of,
+    password_session,
     require_admin,
     require_same_origin,
     router as signin_router,
@@ -99,6 +102,9 @@ async def lifespan(_app: FastAPI):
         log.warning("SOURCEHUB_ADMIN_TOKEN is set but no longer used: sign in with your "
                     "account instead. Remove the variable from the container.")
     auth.ensure_setup()  # prints the first-login setup code while the password is not set
+    auth.security.sealer.ensure()  # the key for authenticator secrets, made at first start (S-2FA-2)
+    if not auth.sso.enabled:
+        log.info("Single sign-on is off (OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_REDIRECT_URL are not all set).")
     yield
 
 
@@ -1654,7 +1660,7 @@ def account_page(request: Request, done: int = 0, session: Session = Depends(db)
         request,
         "account.html",
         {"categories": category_tree(session), "user": request.state.user,
-         "done": bool(done), "error": None},
+         "done": bool(done), "error": None, "sso": auth.sso.enabled},
     )
 
 
@@ -1669,9 +1675,132 @@ def account_password(request: Request, current: str = Form(""), password: str = 
     return templates.TemplateResponse(
         request,
         "account.html",
-        {"categories": category_tree(session), "user": user, "done": False, "error": err},
+        {"categories": category_tree(session), "user": user, "done": False, "error": err,
+         "sso": auth.sso.enabled},
         status_code=code,
     )
+
+
+# ------------------------------------------- second step and SSO link (signin2.py)
+
+
+def _security_page(request: Request, session: Session, status_code: int = 200, **ctx):
+    ctx.setdefault("error", None)
+    ctx.setdefault("msg", (request.query_params.get("msg") or "")[:200] or None)
+    resp = templates.TemplateResponse(
+        request,
+        "account_security.html",
+        {"categories": category_tree(session), "user": request.state.user,
+         "on": auth.security.is_on(), "backup_left": auth.security.backup_left(),
+         "sso": auth.sso.enabled, "linked": bool(auth.security.oidc_key()),
+         "password_session": password_session(request), "provider_2fa": auth.sso.provider_2fa, **ctx},
+        status_code=status_code,
+    )
+    resp.headers["Cache-Control"] = "no-store"  # secrets and backup codes are shown once
+    return resp
+
+
+def _owner_check(request: Request, password: str, code: str, backup_ok: bool = True):
+    return auth.confirm_owner(client_of(request)[0], request.state.user["id"], password, code, backup_ok)
+
+
+@app.get("/account/security", response_class=HTMLResponse)
+def security_get(request: Request, session: Session = Depends(db)):
+    return _security_page(request, session)
+
+
+@app.post("/account/security/on", response_class=HTMLResponse)
+def security_on(request: Request, password: str = Form(""), session: Session = Depends(db)):
+    from ..signin2 import SecondStepError, qr_data_uri
+
+    err = _owner_check(request, password, "")
+    if err:
+        return _security_page(request, session, 400, error=err)
+    try:
+        secret, uri = auth.security.begin()
+    except SecondStepError as e:
+        return _security_page(request, session, 400, error=str(e))
+    log.info("Second step: new authenticator secret made: user=%r", request.state.user["username"])
+    return _security_page(request, session, enrol={"secret": secret, "uri": uri, "qr": qr_data_uri(uri)})
+
+
+@app.post("/account/security/confirm", response_class=HTMLResponse)
+def security_confirm(request: Request, code: str = Form(""), session: Session = Depends(db)):
+    from ..signin2 import SecondStepError
+
+    try:
+        codes = auth.security.confirm(code)
+    except SecondStepError as e:
+        return _security_page(request, session, 400, error=str(e))
+    if codes is None:
+        return _security_page(request, session, 400,
+                              error="That code is not right. Check the time on your phone and start again.")
+    log.info("Second step turned on: user=%r client=%s", request.state.user["username"], client_of(request)[0])
+    return _security_page(request, session, codes=codes)
+
+
+@app.post("/account/security/cancel")
+def security_cancel(request: Request):
+    auth.security.cancel()
+    return RedirectResponse("/account/security", status_code=303)
+
+
+@app.post("/account/security/off", response_class=HTMLResponse)
+def security_off(request: Request, password: str = Form(""), code: str = Form(""),
+                 session: Session = Depends(db)):
+    err = _owner_check(request, password, code)
+    if err:
+        return _security_page(request, session, 400, error=err)
+    auth.security.turn_off()
+    log.info("Second step turned off: user=%r client=%s", request.state.user["username"], client_of(request)[0])
+    return RedirectResponse("/account/security?msg=" + quote("The second step is off."), status_code=303)
+
+
+@app.post("/account/security/backup", response_class=HTMLResponse)
+def security_backup(request: Request, password: str = Form(""), code: str = Form(""),
+                    session: Session = Depends(db)):
+    from ..signin2 import SecondStepError
+
+    err = _owner_check(request, password, code)
+    if err:
+        return _security_page(request, session, 400, error=err)
+    try:
+        codes = auth.security.new_backup_codes()
+    except SecondStepError as e:
+        return _security_page(request, session, 400, error=str(e))
+    log.info("New backup codes made: user=%r client=%s", request.state.user["username"], client_of(request)[0])
+    return _security_page(request, session, codes=codes)
+
+
+@app.post("/account/security/link", response_class=HTMLResponse)
+def security_link(request: Request, password: str = Form(""), code: str = Form(""),
+                  session: Session = Depends(db)):
+    """Hand bind (S-OIDC-8): a password session, the password and a current authenticator code."""
+    from .security import hash_token, sso_on
+
+    sso_on()
+    if not password_session(request):
+        return _security_page(request, session, 403, error="Sign in with your password to link single sign-on.")
+    if not auth.security.is_on():
+        return _security_page(request, session, 400, error="Turn the second step on first.")
+    err = _owner_check(request, password, code, backup_ok=False)
+    if err:
+        return _security_page(request, session, 400, error=err)
+    auth.two.grant_link(hash_token(request.cookies.get(COOKIE) or ""))
+    return _security_page(request, session, link_ready=True)
+
+
+@app.post("/account/security/unlink", response_class=HTMLResponse)
+def security_unlink(request: Request, password: str = Form(""), code: str = Form(""),
+                    session: Session = Depends(db)):
+    err = _owner_check(request, password, code, backup_ok=False)
+    if err:
+        return _security_page(request, session, 400, error=err)
+    auth.security.unbind()
+    log.info("Single sign-on link removed by hand: user=%r client=%s",
+             request.state.user["username"], client_of(request)[0])
+    return RedirectResponse("/account/security?msg=" + quote("Single sign-on is no longer linked."),
+                            status_code=303)
 
 
 # ------------------------------------------------------------------- internals

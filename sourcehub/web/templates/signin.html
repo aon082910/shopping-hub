@@ -29,6 +29,20 @@
           <input name="password" type="password" autocomplete="current-password" required></label>
         <button class="btn btn-primary" type="submit">Sign in</button>
       </form>
+      {% if sso %}<p class="signin-alt"><a class="btn" href="/auth/oidc/start">Sign in with single sign-on</a></p>{% endif %}
+
+      {% elif mode == "code" %}
+      <p>Enter the 6-digit code from your authenticator app, or one of your backup codes.</p>
+      <form class="signin-form" method="post" action="/login/code">
+        <input type="hidden" name="next" value="{{ next }}">
+        <label>Code
+          <input name="code" autocomplete="one-time-code" maxlength="40" required autofocus class="mono"></label>
+        <button class="btn btn-primary" type="submit">Continue</button>
+      </form>
+      <form method="post" action="/login/code" class="signin-alt">
+        <input type="hidden" name="cancel" value="1">
+        <button class="btn" type="submit">Cancel</button>
+      </form>
 
       {% elif mode == "setup" %}
       <p>Choose the password for <b>{{ username }}</b>. The setup code is in the Shopping Hub log

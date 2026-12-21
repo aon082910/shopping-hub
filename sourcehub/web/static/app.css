@@ -518,3 +518,8 @@ details.box:not([open]) > summary { border-bottom: 0; border-radius: var(--radiu
 .signin-form .btn-primary { justify-self: start; }
 .signout-row { margin-top: 16px; }
 @media (max-width: 760px) { .signin-form input { height: 44px; } }
+.signin-alt { margin-top: 12px; }
+.backup-codes { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(2, max-content); gap: 8px 24px; }
+.backup-codes code { font-size: 14px; }
+.qr { border: 1px solid var(--line); border-radius: 4px; image-rendering: pixelated; }
+code.break { word-break: break-all; }

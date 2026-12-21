@@ -1,4 +1,4 @@
-# Vendored from aon-signin v1.0.2 (e1d5e4d), AoN Sign-In Spec 1.0.2. Do not edit here: fix it in aon-signin and copy again.
+# Vendored from aon-signin v2.0.1 (9910205), AoN Sign-In Spec 2.0.1. Do not edit here: fix it in aon-signin and copy again.
 """Client address, trusted proxies and cross-site checks (S-NET-*, S-CSRF-*, S-PROXY-1).
 
 Port of go/signin/net.go and the Origin checks in go/signin/session.go. Framework-neutral: pass
@@ -191,13 +191,16 @@ class Proxies:
         return False
 
     def check_write(self, method: str, host: str, remote_addr: str, headers: Headers,
-                    allowed: Iterable[str] = ()) -> bool:
+                    allowed: Iterable[str] = (), script_headers: Iterable[str] = ()) -> bool:
         """S-CSRF-4, S-CSRF-1 and S-CSRF-2 for a cookie-authenticated request. Safe methods pass.
 
         - Sec-Fetch-Site other than same-origin or none fails, unless Origin is allowed (S-CSRF-4).
         - A present Origin must pass check_origin (S-CSRF-1); a match is enough, so HTML forms work.
         - Origin "null" passes only with Sec-Fetch-Site same-origin or none (S-CSRF-6).
-        - With neither header, the request must send JSON or X-AoN-Request: 1 (S-CSRF-2).
+        - With neither header, the request must send JSON or X-AoN-Request: 1 (S-CSRF-2), or one of the
+          app's script_headers (S-CSRF-7, for example ["X-Mail-Hub"]) with a non-empty value. Names a page
+          can send without a CORS preflight (Accept, Accept-Language, Content-Language, Content-Type,
+          Range) are ignored.
 
         Requests with a bearer token and no cookie skip this check (S-CSRF-3)."""
         if method.upper() in _SAFE_METHODS:
@@ -213,7 +216,39 @@ class Proxies:
         if site != "":
             return True
         ct = _header(headers, "Content-Type").lower()
-        return ct.startswith("application/json") or _header(headers, "X-AoN-Request") == "1"
+        if ct.startswith("application/json") or _header(headers, "X-AoN-Request") == "1":
+            return True
+        return any(name.strip().lower() not in _CORS_SAFELISTED and _header(headers, name).strip() != ""
+                   for name in script_headers)
+
+
+# Headers a page may send without a CORS preflight (S-CSRF-7).
+_CORS_SAFELISTED = frozenset(("", "accept", "accept-language", "content-language", "content-type", "range"))
+
+# Headers whose presence means a proxy may have forwarded the request (S-NET-7).
+MACHINE_HEADERS = FORWARDING_HEADERS + ("X-Forwarded-Host", "X-Forwarded-Proto", "Via")
+
+
+def _has_header(headers: Headers, name: str) -> bool:
+    if headers is None:
+        return False
+    items = headers.items() if hasattr(headers, "items") else headers
+    want = name.lower()
+    for k, _ in items:
+        if isinstance(k, bytes):
+            k = k.decode("latin-1")
+        if k.lower() == want:
+            return True
+    return False
+
+
+def is_machine(remote_addr: str, headers: Headers) -> bool:
+    """True if the request comes from this machine (S-NET-7): a loopback peer and none of MACHINE_HEADERS,
+    whatever TRUSTED_PROXIES says. Use it, never local, for "this machine may skip sign-in"."""
+    a = _parse_ip(peer_ip(remote_addr))
+    if a is None or not a.is_loopback:
+        return False
+    return not any(_has_header(headers, n) for n in MACHINE_HEADERS)
 
 
 def _origin_allowed(origin: str, allowed: Iterable[str]) -> bool:

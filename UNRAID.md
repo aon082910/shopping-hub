@@ -99,6 +99,16 @@ Add these variables:
 | `PGID` | `100` | Unraid's `users` |
 | `SOURCEHUB_MODE` | `serve` | Web UI and scheduler in one process |
 
+Optional single sign-on (off until the first three are set; see the README, "Sign in"):
+
+| Variable | Value | Why |
+|---|---|---|
+| `OIDC_ISSUER` | *(empty)* | Provider address, for example `https://auth.example.com` |
+| `OIDC_CLIENT_ID` | *(empty)* | Shopping Hub's own client at the provider |
+| `OIDC_REDIRECT_URL` | *(empty)* | `https://<address>/auth/oidc/callback` |
+| `OIDC_CLIENT_SECRET` | *(empty)* | The client's secret (masked field) |
+| `OIDC_PROVIDER_2FA` | `false` | `true` only if the provider client always asks for its own second factor |
+
 Start it, then open `http://<tower-ip>:8000`.
 
 ---
@@ -127,9 +137,13 @@ as local, even though cloudflared connects from the server itself.
 docker exec -u 99:100 shopping-hub python -m sourcehub.cli reset-password
 ```
 
-It clears the password and signs out every browser. Within a minute (the next health
+It clears the password, removes the second step (authenticator, backup codes) and the
+single sign-on link, and signs out every browser. Within a minute (the next health
 check) the log shows a new setup code; repeat first login with it. Restarting the
 container also prints a new code while the password is not set.
+
+Back up `/config/db/signin.key` with the database: it unlocks the authenticator secret of
+the optional second step (**Account -> Sign-in security**).
 
 `SOURCEHUB_ADMIN_TOKEN` from older versions is ignored now. Remove it from the template.
 

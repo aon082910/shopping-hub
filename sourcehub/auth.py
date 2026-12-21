@@ -1,6 +1,6 @@
 """Sign-in: accounts, first login with a setup code, sessions.
 
-Follows the AoN Sign-In Spec 1.0.2 through the vendored ``aon_signin`` module. Rule IDs such
+Follows the AoN Sign-In Spec 2.0.1 through the vendored ``aon_signin`` module. Rule IDs such
 as ``S-SETUP-9`` point at that spec.
 
 * No password ships with the app (S-ACCT-2). At start the app makes the first account, named by
@@ -8,8 +8,11 @@ as ``S-SETUP-9`` point at that spec.
 * While that account has no password, a one-time setup code is printed to the log (never to a
   page). First login needs the code, a local client (S-SETUP-6) and a new password.
 * Browser sessions are random tokens; only their SHA-256 is stored (``auth_sessions``).
-* ``python -m sourcehub.cli reset-password`` clears the first account's password and ends its
-  sessions. The running server reads the state from the database on each request while
+* The optional second step (authenticator app, backup codes) and single sign-on are in
+  ``signin2.py``; their state is the ``users.security`` column. The secret is sealed with the key
+  file ``signin.key`` next to the database (S-2FA-2).
+* ``python -m sourcehub.cli reset-password`` clears the first account's password, its second step
+  and its single sign-on link, and ends its sessions. The running server reads the state from the database on each request while
   unclaimed, so it notices and logs a new code (S-SETUP-7).
 
 This module knows nothing about FastAPI; ``api/security.py`` is the web glue.
@@ -19,8 +22,10 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import os
 import sys
-from typing import Callable, Optional
+from pathlib import Path
+from typing import Any, Callable, Optional
 
 from sqlalchemy import delete, func, select, update
 
@@ -37,16 +42,18 @@ from .aon_signin import (
     verify,
     verify_dummy,
 )
-from .config import get_settings
+from .config import config_dir, get_settings
 from .db.models import AuthSession, User
 from .db.session import session_scope
+from .signin2 import SSO, Sealer, Security, SignIn2, SSOSettings
 
 log = logging.getLogger("sourcehub.auth")
 
 DEFAULT_USERNAME = "aon0829"
 
-# check_login results
-OK, WRONG, BLOCKED = "ok", "wrong", "blocked"
+# check_login results (STEP: the password was right and the second step is on)
+OK, WRONG, BLOCKED, STEP = "ok", "wrong", "blocked", "step"
+APP_NAME = "Shopping Hub"
 
 
 class ClaimError(ValueError):
@@ -56,6 +63,15 @@ class ClaimError(ValueError):
 def configured_username() -> str:
     """The first account's name: ``AUTH_USERNAME``, default ``aon0829`` (S-ACCT-1)."""
     return (get_settings().auth_username or "").strip() or DEFAULT_USERNAME
+
+
+def key_file() -> Path:
+    """The key that seals authenticator secrets (S-2FA-2): ``signin.key`` beside the SQLite
+    database (``/config/db`` in Docker), else in the config folder. Back it up with the database."""
+    url = get_settings().db_url
+    if url.startswith("sqlite:///") and url != "sqlite:///:memory:":
+        return Path(url[len("sqlite:///"):]).parent / "signin.key"
+    return config_dir() / "signin.key"
 
 
 def _utcnow() -> dt.datetime:
@@ -107,9 +123,27 @@ def reset_password() -> str:
     with session_scope() as s:
         u = ensure_first_account(s)
         u.password_hash = ""
+        u.security = None  # the second step and the SSO link go too (S-SETUP-7)
         u.active = True
         s.execute(delete(AuthSession).where(AuthSession.user_id == u.id))
         return u.username
+
+
+class _UserStore:
+    """signin2.Store for the users.security column: load, and compare-and-swap (S-2FA-1)."""
+
+    def __init__(self, username: str) -> None:
+        self.username = username
+
+    def load(self) -> Optional[str]:
+        with session_scope() as s:
+            return s.scalar(select(User.security).where(User.username == self.username))
+
+    def swap(self, old: Optional[str], new: Optional[str]) -> bool:
+        same = User.security.is_(None) if old is None else User.security == old
+        with session_scope() as s:
+            return s.execute(update(User).where(User.username == self.username, same)
+                             .values(security=new)).rowcount == 1
 
 
 # ---------------------------------------------------------------- the service
@@ -122,6 +156,33 @@ class Auth:
         self._hook = announce
         self.setup = SetupCode(self._announce, start=False)
         self.limiter = Limiter()  # S-RATE-1: 10 failures in 15 minutes per client + username
+        self._two: Optional[SignIn2] = None
+        # Tests replace these before the first use (or call configure_sso).
+        self.sso_settings: Optional[SSOSettings] = None
+        self.sso_http: Any = None
+
+    # ---- the second step and single sign-on (signin2.py) -----------------
+    def configure_sso(self, settings: Optional[SSOSettings] = None, http: Any = None) -> None:
+        """Use these SSO settings (default: OIDC_* from the environment) from the next request on."""
+        self.sso_settings, self.sso_http, self._two = settings, http, None
+
+    @property
+    def two(self) -> SignIn2:
+        """Built at first use: the account name and key file come from the database and settings."""
+        if self._two is None:
+            name = self.account_name()
+            security = Security(_UserStore(name), Sealer(key_file()), name, APP_NAME)
+            sso = SSO(self.sso_settings or SSOSettings.from_env(os.environ), self.sso_http)
+            self._two = SignIn2(security, self.limiter, sso, log.info)
+        return self._two
+
+    @property
+    def security(self) -> Security:
+        return self.two.security
+
+    @property
+    def sso(self) -> SSOSettings:
+        return self.two.sso.settings
 
     # ---- first login -----------------------------------------------------
     def _announce(self, code: str) -> None:
@@ -223,9 +284,38 @@ class Auth:
                 u.password_hash = hash_password(password)
                 log.info("Password hash upgraded for user=%r", u.username)
             uid, uname = u.id, u.username
+        if uname == self.security.account and self.security.is_on():
+            # S-2FA-5: no session and no limiter success until the code is right (begin_step counts it).
+            return STEP, uid
         self.limiter.success(key)
         log.info("Sign-in: user=%r client=%s", uname, client)
         return OK, uid
+
+    def confirm_owner(self, client: str, user_id: int, password: str, code: str,
+                      backup_ok: bool = True) -> Optional[str]:
+        """Password plus a current code (or a backup code when backup_ok) for a change to the second
+        step or the SSO link. Returns an error message, or None when both are right. Wrong tries
+        count in the limiter (S-2FA-3, S-2FA-4)."""
+        with session_scope() as s:
+            u = s.get(User, user_id)
+            name, stored = (u.username, u.password_hash) if u is not None else ("", "")
+        key = limit_key(client, name)
+        if self.limiter.blocked(key):
+            return "Too many tries. Wait 15 minutes."
+        if name != self.security.account or not stored or not verify(password, stored)[0]:
+            self.limiter.fail(key)
+            log.warning("Security change refused: user=%r client=%s reason=wrong password", name, client)
+            return "The password is wrong."
+        if self.security.is_on():
+            kind = self.security.check(code, backup_ok=backup_ok)
+            if not kind:
+                self.limiter.fail(key)
+                log.warning("Security change refused: user=%r client=%s reason=wrong code", name, client)
+                return ("That code is not right." if backup_ok
+                        else "That authenticator code is not right (a backup code does not work here).")
+            if kind == "backup code":
+                log.info("Backup code used: user=%r client=%s", name, client)
+        return None
 
     def change_password(self, client: str, user_id: int, keep_token: Optional[str],
                         current: str, new: str, confirm: str) -> tuple[int, Optional[str]]:
@@ -262,23 +352,25 @@ class Auth:
         return 200, None
 
     # ---- sessions (S-SESS-1..6) -----------------------------------------
-    def start_session(self, user_id: int) -> str:
-        """New token at every sign-in (S-SESS-5); only its SHA-256 is stored (S-SESS-3)."""
+    def start_session(self, user_id: int, method: str = "password") -> str:
+        """New token at every sign-in (S-SESS-5); only its SHA-256 is stored (S-SESS-3). method is
+        how it was made ("password" or "sso"): only a password session may link SSO (S-OIDC-8)."""
         token = new_token()
         now = _utcnow()
         with session_scope() as s:
             s.execute(delete(AuthSession).where(AuthSession.expires_at < now))
             s.add(AuthSession(token_hash=hash_token(token), user_id=user_id, created_at=now,
-                              expires_at=now + dt.timedelta(seconds=SESSION_MAX_AGE)))
+                              expires_at=now + dt.timedelta(seconds=SESSION_MAX_AGE), method=method))
         return token
 
     def session_user(self, token: Optional[str]) -> Optional[dict]:
-        """{"id", "username", "role"} for a live session cookie, else None."""
+        """{"id", "username", "role", "method"} for a live session cookie, else None."""
         if not token or len(token) > 200:
             return None
         with session_scope() as s:
             row = s.execute(
-                select(User.id, User.username, User.role, User.active, AuthSession.expires_at)
+                select(User.id, User.username, User.role, User.active, AuthSession.expires_at,
+                       AuthSession.method)
                 .join(AuthSession, AuthSession.user_id == User.id)
                 .where(AuthSession.token_hash == hash_token(token))
             ).first()
@@ -286,7 +378,8 @@ class Auth:
             return None
         if row.expires_at <= _utcnow():
             return None
-        return {"id": row.id, "username": row.username, "role": row.role}
+        return {"id": row.id, "username": row.username, "role": row.role,
+                "method": row.method or "password"}
 
     def end_session(self, token: Optional[str]) -> None:
         if token and len(token) <= 200:
