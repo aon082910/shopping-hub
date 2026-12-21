@@ -1,4 +1,3 @@
-# Vendored from aon-signin v2.0.1 (9910205), AoN Sign-In Spec 2.0.1. Do not edit here: fix it in aon-signin and copy again.
 """Pending second steps between a correct password and a right code (S-2FA-5). Port of go/signin/step.go."""
 
 from __future__ import annotations

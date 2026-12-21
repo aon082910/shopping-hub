@@ -1,4 +1,3 @@
-# Vendored from aon-signin v2.0.1 (9910205), AoN Sign-In Spec 2.0.1. Do not edit here: fix it in aon-signin and copy again.
 """One-time first-login setup code (S-SETUP-2..5). Port of go/signin/setup.go."""
 
 from __future__ import annotations

@@ -1,4 +1,3 @@
-# Vendored from aon-signin v2.0.1 (9910205), AoN Sign-In Spec 2.0.1. Do not edit here: fix it in aon-signin and copy again.
 """Shared cases of spec 2.0 (OIDC, TOTP, second step, bounded verify, is_machine). Every case must pass.
 
 A cases.json older than 2.0 fails here (KeyError at import), it never skips.
