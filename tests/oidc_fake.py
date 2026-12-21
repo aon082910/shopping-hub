@@ -1,6 +1,6 @@
 """A fake OpenID Connect provider for the single sign-on tests (pattern from Model-Hub's tests/oidc_fake.py).
 
-It stands in for signin2.UrllibHTTP: get_json for discovery, post_form for the token endpoint. The ID token it
+It stands in for aon_signin.sso.UrllibHTTP: get_json for discovery, post_form for the token endpoint. The ID token it
 returns is built from the nonce of the last started sign-in, as a real provider would.
 """
 

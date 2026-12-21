@@ -9,7 +9,7 @@ as ``S-SETUP-9`` point at that spec.
   page). First login needs the code, a local client (S-SETUP-6) and a new password.
 * Browser sessions are random tokens; only their SHA-256 is stored (``auth_sessions``).
 * The optional second step (authenticator app, backup codes) and single sign-on are in
-  ``signin2.py``; their state is the ``users.security`` column. The secret is sealed with the key
+  ``aon_signin/one_account.py``; their state is the ``users.security`` column. The secret is sealed with the key
   file ``signin.key`` next to the database (S-2FA-2).
 * ``python -m sourcehub.cli reset-password`` clears the first account's password, its second step
   and its single sign-on link, and ends its sessions. The running server reads the state from the database on each request while
@@ -45,7 +45,9 @@ from .aon_signin import (
 from .config import config_dir, get_settings
 from .db.models import AuthSession, User
 from .db.session import session_scope
-from .signin2 import SSO, Sealer, Security, SignIn2, SSOSettings
+from .aon_signin.one_account import Security, SignIn2
+from .aon_signin.seal import Sealer
+from .aon_signin.sso import SSO, SSOSettings
 
 log = logging.getLogger("sourcehub.auth")
 
@@ -130,7 +132,7 @@ def reset_password() -> str:
 
 
 class _UserStore:
-    """signin2.Store for the users.security column: load, and compare-and-swap (S-2FA-1)."""
+    """one_account.Store for the users.security column: load, and compare-and-swap (S-2FA-1)."""
 
     def __init__(self, username: str) -> None:
         self.username = username
@@ -161,7 +163,7 @@ class Auth:
         self.sso_settings: Optional[SSOSettings] = None
         self.sso_http: Any = None
 
-    # ---- the second step and single sign-on (signin2.py) -----------------
+    # ---- the second step and single sign-on (aon_signin/one_account.py) -----------------
     def configure_sso(self, settings: Optional[SSOSettings] = None, http: Any = None) -> None:
         """Use these SSO settings (default: OIDC_* from the environment) from the next request on."""
         self.sso_settings, self.sso_http, self._two = settings, http, None

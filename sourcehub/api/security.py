@@ -34,7 +34,7 @@ from starlette.concurrency import run_in_threadpool
 from ..aon_signin import OIDC_STATE_TTL, SECOND_STEP_TTL, SESSION_MAX_AGE, Proxies, hash_token, session_cookie
 from ..auth import BLOCKED, OK, STEP, Auth
 from ..config import get_settings
-from ..signin2 import BLOCKED as S_BLOCKED, DONE, ENDED, LINKED, STEP as S_STEP
+from ..aon_signin.one_account import BLOCKED as S_BLOCKED, BUSY, DONE, ENDED, LINKED, STEP as S_STEP
 
 log = logging.getLogger("sourcehub.auth")
 
@@ -215,7 +215,11 @@ def login(request: Request, username: str = Form(""), password: str = Form(""),
     result, user_id = auth.check_login(client, username, password)
     if result == STEP:  # S-2FA-5: no session until the code is right
         auth.end_session(request.cookies.get(COOKIE))
-        return _step_redirect(request, auth.two.begin_step(client).token, safe_next(next))
+        begun = auth.two.begin_step(client)
+        if begun.result == BUSY:  # too many second steps are waiting: no session, no token
+            return _page(request, "login", "Sign in", 503, next=safe_next(next), username=username,
+                         error=begun.message)
+        return _step_redirect(request, begun.token, safe_next(next))
     if result != OK:
         # S-RATE-3: the same answer whether or not the username exists.
         if result == BLOCKED:

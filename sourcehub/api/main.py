@@ -102,8 +102,20 @@ async def lifespan(_app: FastAPI):
         log.warning("SOURCEHUB_ADMIN_TOKEN is set but no longer used: sign in with your "
                     "account instead. Remove the variable from the container.")
     auth.ensure_setup()  # prints the first-login setup code while the password is not set
-    auth.security.sealer.ensure()  # the key for authenticator secrets, made at first start (S-2FA-2)
-    if not auth.sso.enabled:
+    if auth.security.sealer.ensure():  # the key for authenticator secrets, made at first start (S-2FA-2)
+        log.warning("Made a new key file %s for the authenticator secret. Back it up with the database: "
+                    "without it every authenticator must be set up again.", auth.security.sealer.path)
+        from ..aon_signin.one_account import SecondStepError
+        try:
+            on = auth.security.is_on()
+        except SecondStepError:
+            on = False
+        if on:
+            log.warning("The second step is on but its key file was missing: the old secret cannot be opened. "
+                        "Sign in with a backup code, or run reset-password.")
+    if auth.sso.problem:
+        log.warning("Single sign-on is off: %s", auth.sso.problem)
+    elif not auth.sso.enabled:
         log.info("Single sign-on is off (OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_REDIRECT_URL are not all set).")
     yield
 
@@ -1681,7 +1693,7 @@ def account_password(request: Request, current: str = Form(""), password: str = 
     )
 
 
-# ------------------------------------------- second step and SSO link (signin2.py)
+# ------------------------------------------- second step and SSO link (aon_signin/one_account.py)
 
 
 def _security_page(request: Request, session: Session, status_code: int = 200, **ctx):
@@ -1711,7 +1723,7 @@ def security_get(request: Request, session: Session = Depends(db)):
 
 @app.post("/account/security/on", response_class=HTMLResponse)
 def security_on(request: Request, password: str = Form(""), session: Session = Depends(db)):
-    from ..signin2 import SecondStepError, qr_data_uri
+    from ..aon_signin.one_account import SecondStepError, qr_data_uri
 
     err = _owner_check(request, password, "")
     if err:
@@ -1726,7 +1738,7 @@ def security_on(request: Request, password: str = Form(""), session: Session = D
 
 @app.post("/account/security/confirm", response_class=HTMLResponse)
 def security_confirm(request: Request, code: str = Form(""), session: Session = Depends(db)):
-    from ..signin2 import SecondStepError
+    from ..aon_signin.one_account import SecondStepError
 
     try:
         codes = auth.security.confirm(code)
@@ -1748,10 +1760,15 @@ def security_cancel(request: Request):
 @app.post("/account/security/off", response_class=HTMLResponse)
 def security_off(request: Request, password: str = Form(""), code: str = Form(""),
                  session: Session = Depends(db)):
+    from ..aon_signin.one_account import SecondStepError
+
     err = _owner_check(request, password, code)
     if err:
         return _security_page(request, session, 400, error=err)
-    auth.security.turn_off()
+    try:
+        auth.security.turn_off()
+    except SecondStepError as e:  # while single sign-on is linked: unlink first (S-2FA-3)
+        return _security_page(request, session, 400, error=str(e))
     log.info("Second step turned off: user=%r client=%s", request.state.user["username"], client_of(request)[0])
     return RedirectResponse("/account/security?msg=" + quote("The second step is off."), status_code=303)
 
@@ -1759,7 +1776,7 @@ def security_off(request: Request, password: str = Form(""), code: str = Form(""
 @app.post("/account/security/backup", response_class=HTMLResponse)
 def security_backup(request: Request, password: str = Form(""), code: str = Form(""),
                     session: Session = Depends(db)):
-    from ..signin2 import SecondStepError
+    from ..aon_signin.one_account import SecondStepError
 
     err = _owner_check(request, password, code)
     if err:

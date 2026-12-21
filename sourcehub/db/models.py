@@ -674,7 +674,7 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(16), default="admin")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    # The optional second step and the single sign-on link (signin2.py): one JSON object, changed
+    # The optional second step and the single sign-on link (aon_signin/one_account.py): one JSON object, changed
     # only by compare-and-swap. NULL while neither is set up. Cleared by reset-password.
     security: Mapped[Optional[str]] = mapped_column(Text, nullable=True, default=None)
 
