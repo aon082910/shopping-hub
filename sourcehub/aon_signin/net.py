@@ -1,4 +1,3 @@
-# Vendored from aon-signin v2.0.1 (9910205), AoN Sign-In Spec 2.0.1. Do not edit here: fix it in aon-signin and copy again.
 """Client address, trusted proxies and cross-site checks (S-NET-*, S-CSRF-*, S-PROXY-1).
 
 Port of go/signin/net.go and the Origin checks in go/signin/session.go. Framework-neutral: pass

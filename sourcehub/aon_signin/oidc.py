@@ -1,4 +1,3 @@
-# Vendored from aon-signin v2.0.1 (9910205), AoN Sign-In Spec 2.0.1. Do not edit here: fix it in aon-signin and copy again.
 """Single sign-on with OpenID Connect (S-OIDC-1 to S-OIDC-10). Port of go/signin/oidc.go.
 
 The module does no HTTP. The app fetches the discovery document (check it with check_discovery),
@@ -35,7 +34,8 @@ SSO_LIMIT_NAME = "(single sign-on)"
 class OIDCError(Exception):
     """Every OIDC check raises this. kind says which rule failed: "config", "state", "provider",
     "binding", "code", "malformed", "alg", "iss", "aud", "azp", "exp", "iat", "nbf", "nonce", "sub",
-    "endpoint", "discovery", "full", "id_token" (2.0.1: the token answer has no id_token, id_token_from).
+    "endpoint", "discovery", "full", "id_token" (2.0.1: the token answer has no id_token, id_token_from),
+    "token" (2.1, sso.py: the token endpoint could not be reached or refused).
     The message holds no code, token, state or nonce (S-LOG-1)."""
 
     def __init__(self, kind: str) -> None:
@@ -208,7 +208,9 @@ def sso_needs_second_step(admin: bool, provider_two_factor: bool) -> bool:
     """Whether an SSO sign-in must still pass the app's own second step (S-OIDC-8, S-OIDC-10, 2.0.1). Only a
     hand-bound admin account does, and only while the app setting OIDC_PROVIDER_2FA (provider_two_factor; off
     by default) is off. Turn that setting on only when the app's client at the provider requires the
-    provider's second factor (Authelia: authorization_policy: two_factor). Other SSO accounts never do."""
+    provider's second factor (Authelia: authorization_policy: two_factor). Other SSO accounts never do. admin
+    means "this key was bound by hand" (2.0.2), not "the account is an admin now": pass True for every hand-bound
+    key, so a demoted admin keeps the second step."""
     return bool(admin) and not bool(provider_two_factor)
 
 

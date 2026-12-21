@@ -27,7 +27,7 @@ Open `http://127.0.0.1:8000`. There's a `docker-compose.yml` in the repo too.
 | Port | `8000` | Web UI |
 | `/config` | your appdata folder | Database and settings |
 | `AUTH_USERNAME` | `aon0829` | The sign-in account's name |
-| `TRUSTED_PROXIES` | empty | IPs or CIDRs of reverse proxies whose forwarding headers are believed. Leave empty behind a Cloudflare tunnel |
+| `TRUSTED_PROXIES` | empty | IPs or CIDRs of reverse proxies whose forwarding headers are believed. **Set it behind a tunnel or proxy** (AoN Sign-In S-RATE-4): 50 failed sign-ins in 15 minutes from one client address block that address for every user name, and with it empty every visitor has the proxy's address, so 50 wrong tries by anyone lock everyone out for up to 15 minutes. List the address the tunnel's or proxy's requests arrive from (look at `client=` in a sign-in log line); the proxy must send `X-Forwarded-For`. |
 | `CORS_ORIGINS` | empty | Other full origins (`https://host`) allowed to send signed-in writes. Rarely needed |
 | `SOURCEHUB_PROXY` | none | Optional residential proxy for heavy crawling |
 | `OIDC_ISSUER` | empty | Single sign-on provider address (for example `https://auth.example.com`). Single sign-on stays off until this, `OIDC_CLIENT_ID` and `OIDC_REDIRECT_URL` are set |
@@ -38,7 +38,7 @@ Open `http://127.0.0.1:8000`. There's a `docker-compose.yml` in the repo too.
 
 ## Sign in
 
-Every page needs a signed-in session (the AoN Sign-In Spec 2.0.1, vendored in `sourcehub/aon_signin/`; the second step and single sign-on are in `sourcehub/signin2.py`). No password ships with the app.
+Every page needs a signed-in session (the AoN Sign-In Spec 2.1.0, vendored in `sourcehub/aon_signin/`; the second step and single sign-on use its `one_account.py`, `seal.py` and `sso.py`). No password ships with the app.
 
 1. Start the container and open its log (`docker logs shopping-hub`, or on Unraid Docker > shopping-hub > Logs). It prints a setup code like `ABCD-EFGH-JKMN-PQRS`.
 2. Open Shopping Hub **from your home network** (first login is refused through the internet or a tunnel). You land on **First login**.

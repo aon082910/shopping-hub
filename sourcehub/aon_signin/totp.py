@@ -1,4 +1,3 @@
-# Vendored from aon-signin v2.0.1 (9910205), AoN Sign-In Spec 2.0.1. Do not edit here: fix it in aon-signin and copy again.
 """Authenticator codes (RFC 6238 TOTP) and backup codes (S-2FA-1, S-2FA-2, S-2FA-4). Port of go/signin/totp.go."""
 
 from __future__ import annotations

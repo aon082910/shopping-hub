@@ -1,6 +1,6 @@
-"""signin2.py without the web app: the second step, backup codes, sealing, the limiter flow and the SSO
-hand bind. The same tests run in List-Hub, Summary-Hub, Model Vault, SourceHub and Build-Hub (only the import line differs).
-Rule IDs point at SPEC.md in the aon-signin repo."""
+"""aon_signin/one_account.py without the web app: the second step, backup codes, sealing, the limiter flow and
+the SSO hand bind. The same tests run in List-Hub, Model Vault, Summary-Hub, SourceHub and Build-Hub (only the
+import lines differ). Rule IDs point at SPEC.md in the aon-signin repo."""
 
 from __future__ import annotations
 
@@ -20,8 +20,10 @@ import time
 import pytest
 
 from sourcehub.aon_signin import Limiter, limit_key, totp_code, totp_step
-from sourcehub.signin2 import (BLOCKED, DONE, ENDED, LINKED, REFUSED, STEP, WRONG, SSO, Sealer, SecondStepError,
-                              Security, SignIn2, SSOSettings)
+from sourcehub.aon_signin.one_account import (BLOCKED, BUSY, DONE, ENDED, LINKED, REFUSED, STEP, WRONG, SecondStepError,
+                                             Security, SignIn2)
+from sourcehub.aon_signin.seal import Sealer
+from sourcehub.aon_signin.sso import SSO, SSOSettings
 
 from oidc_fake import CLIENT_ID, ISSUER, REDIRECT, FakeProvider, begin  # noqa: F401  (begin: app tests)
 
@@ -103,13 +105,33 @@ def test_backup_code_works_once(sec):
     assert sec.check(codes[4]) is None and sec.check(new[0]) == "backup code"
 
 
-def test_turn_off_keeps_the_sso_key_and_reset_clears_everything(sec):
+def test_turn_off_is_refused_while_sso_is_linked_and_reset_clears_everything(sec):
+    """2.1: turning the second step off while single sign-on is linked raises (the old code turned it off and left
+    the link). Remove the link first (S-2FA-3); reset-password clears everything."""
     turn_on(sec)
     assert sec.bind("iss|sub") and not sec.bind("iss|other")
+    before = sec.store.text
+    with pytest.raises(SecondStepError, match="Remove the single sign-on link first"):
+        sec.turn_off()
+    assert sec.is_on() and sec.oidc_key() == "iss|sub" and sec.store.text == before   # nothing changed
+    sec.unbind()
     sec.turn_off()
-    assert not sec.is_on() and sec.oidc_key() == "iss|sub"
+    assert not sec.is_on() and sec.store.text is None
+    turn_on(sec)
+    assert sec.bind("iss|sub")
     sec.reset()
     assert sec.store.text is None and sec.oidc_key() == ""
+
+
+def test_bind_needs_the_second_step_and_damaged_state_is_refused(sec):
+    assert not sec.bind("iss|sub")                      # 2.1: no second step, no link
+    turn_on(sec)
+    sec.store.text = "{not json"
+    for call in (sec.is_on, sec.oidc_key, sec.backup_left, sec.turn_off, sec.begin):
+        with pytest.raises(SecondStepError, match="damaged"):
+            call()
+    sec.reset()                                         # reset-password clears even a damaged state
+    assert sec.store.text is None and not sec.is_on()
 
 
 def flow(sec, provider_2fa=False, provider=None):
@@ -218,7 +240,9 @@ def test_provider_2fa_skips_the_app_step_and_off_refuses_without_it(sec):
     query, binding = sso_round(two)
     out = two.sso_finish(CLIENT, query, binding, None, False)
     assert out.result == DONE and out.via == "sso"
-    sec.turn_off()
+    state = json.loads(sec.store.text)
+    del state["secret"]                          # a linked account with the second step off (cannot happen through
+    sec.store.text = json.dumps(state)           # turn_off any more, but a restored database could have it)
     two = flow(sec)                                                                     # OIDC_PROVIDER_2FA off
     query, binding = sso_round(two)
     assert two.sso_finish(CLIENT, query, binding, None, False).result == REFUSED

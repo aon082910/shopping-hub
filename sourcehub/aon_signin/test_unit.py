@@ -1,4 +1,3 @@
-# Vendored from aon-signin v2.0.1 (9910205), AoN Sign-In Spec 2.0.1. Do not edit here: fix it in aon-signin and copy again.
 """Unit tests, mirroring go/signin/signin_test.go."""
 
 from __future__ import annotations
