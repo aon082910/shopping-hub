@@ -51,6 +51,14 @@ class AlibabaAdapter(SiteAdapter):
                     log.warning("[alibaba] page %s is a captcha page", page)
                     self.report_problem("blocked", "captcha page served")
                     return
+                # Since December 2026 the search page is an empty shell (a script
+                # fills in the results) and a real browser is met by a slider
+                # challenge (#nc_1_wrapper). Plain HTTP can no longer read results,
+                # so say so instead of reporting a parser failure.
+                if "__proSearchAllSse" in body or "__icbu_search_intention_id" in body:
+                    log.warning("[alibaba] page %s is a script-rendered shell with no results", page)
+                    self.report_problem("blocked", "search page is filled in by script; a browser gets a slider challenge")
+                    return
                 log.info("[alibaba] no cards on page %s for %r", page, keyword)
                 return
             for card in cards:
