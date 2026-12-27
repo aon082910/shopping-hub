@@ -1,0 +1,27 @@
+# Geekbuying product page. The page publishes a schema.org Product node, so that
+# is read first; the specification table is the site's two-column "Group | details"
+# layout, where the right cell holds "Key: value" lines and is split on them.
+site: geekbuying
+phase: detail
+version: 1
+verified: "2026-12-27"
+base_url: https://www.geekbuying.com
+url_pattern: '-(\d{5,})\.html$'
+required: [title]
+validators:
+  min_records: 1
+tiers:
+  - kind: jsonld
+    fields:
+      title: [{json: "Name"}]
+      description: [{json: "Description"}]
+      brand: [{json: "Brand.name"}]
+      mpn: [{json: "Mpn"}]
+      gtin: [{json: "Gtin"}]
+      price: [{json: "Offers.price"}, {json: "Offers.Price"}]
+      images: [{json: "Image"}]
+specs:
+  container: ["table.jbEidtTable tr", "[class*='spec'] tr", ".product-params li"]
+  key: [{css: "td:first-child"}]
+  value: [{css: "td:last-child p"}, {css: "td:last-child"}]
+  split: "\n"

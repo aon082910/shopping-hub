@@ -1,0 +1,27 @@
+# Chinavasion has no working on-site search: its search page renders client-side
+# and returns an empty shell even under a real browser. Discovery is the site's own
+# product sitemaps (~21k URLs), filtered to product URLs and matched on the slug,
+# which is the product name. Ported 2026-12-27 from the legacy adapter; verified
+# live the same day.
+site: chinavasion
+phase: search
+version: 1
+verified: "2026-12-27"
+base_url: https://www.chinavasion.com
+url_pattern: '/wholesale/.+-[a-z]{3}-[a-z0-9]{6,}$'
+required: [url, title, site_product_id]
+validators:
+  min_records: 1
+  min_priced_ratio: 0.0    # sitemap offers carry no price until the detail page
+tiers:
+  - kind: sitemap
+    sitemaps:
+      - https://www.chinavasion.com/sitemap/product-1.xml
+      - https://www.chinavasion.com/sitemap/product-2.xml
+    fields:
+      url:
+        - regex: {from: url, pattern: '^(https?://[^\s]+)$'}
+      title:
+        - slug: {strip: '-[a-z]{3}-[a-z0-9]{6,}$', case: title}
+      site_product_id:
+        - regex: {from: url, pattern: '-([a-z]{3}-[a-z0-9]{6,})$'}

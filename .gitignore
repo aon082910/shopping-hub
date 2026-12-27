@@ -1,4 +1,4 @@
-﻿__pycache__/
+__pycache__/
 *.py[cod]
 .venv/
 data/
@@ -6,7 +6,11 @@ data/
 *.db
 *.db-wal
 *.db-shm
-tests/fixtures/
+# Fixtures are local snapshots of live pages. The ones for sites that have moved
+# onto a recipe are committed so CI can replay them; the rest stay local.
+tests/fixtures/*
+!tests/fixtures/chinavasion/
+!tests/fixtures/geekbuying/
 _shots/
 
 # local editor/agent tooling
