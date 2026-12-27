@@ -63,6 +63,8 @@ class Settings(BaseSettings):
     llm_base_url: str = ""
     llm_api_key: str = ""
     llm_model: str = "apps-default"
+    # Model used to repair a broken extraction recipe. Blank reuses LLM_MODEL.
+    extract_model: str = ""
     translate_provider: str = "none"
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-sonnet-5"
@@ -179,6 +181,10 @@ class CrawlConfig:
     @property
     def matching(self) -> dict[str, Any]:
         return self._d.get("matching", {})
+
+    @property
+    def extract(self) -> dict[str, Any]:
+        return self._d.get("extract", {}) or {}
 
     @property
     def translation(self) -> dict[str, Any]:

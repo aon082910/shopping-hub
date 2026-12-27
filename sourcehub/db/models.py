@@ -135,7 +135,7 @@ class SiteCategoryMap(Base):
     """Raw per-site category strings mapped onto our taxonomy.
 
     Every site names categories differently ("Consumer Electronics > Earphones"
-    vs "耳机"), so we record the raw breadcrumb once and learn the mapping.
+    vs "è€³æœº"), so we record the raw breadcrumb once and learn the mapping.
     Unmapped rows surface in the admin queue.
     """
 
@@ -527,6 +527,10 @@ class CrawlRun(Base):
     offers_new: Mapped[int] = mapped_column(Integer, default=0)
     offers_updated: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[Optional[str]] = mapped_column(Text)
+    # How the parsing was done. Null on a legacy adapter or an old row.
+    recipe_version: Mapped[Optional[int]] = mapped_column(Integer)
+    tier: Mapped[Optional[str]] = mapped_column(String(16))
+    healed: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class SearchDemand(Base):

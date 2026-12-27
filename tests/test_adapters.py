@@ -54,6 +54,12 @@ SITE_EXPECTATIONS: dict[str, dict] = {
         "min_priced_ratio": 0.2,
         "why": "a large share of listings are 'price on request' by design",
     },
+    "chinavasion": {
+        "min_priced_ratio": 0.0,
+        "min_image_ratio": 0.0,
+        "why": "discovery is the product sitemap: a URL slug carries no price and "
+               "no image, both come from the product page",
+    },
 }
 
 

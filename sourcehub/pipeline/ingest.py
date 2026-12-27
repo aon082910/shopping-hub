@@ -530,6 +530,7 @@ def _run_sources(
     stats = IngestStats()
     for mode, label, offers in sources:
         run_id = _start_run(site_key, mode, label)
+        _note_run_meta(run_id, detail_adapters[0] if detail_adapters else None)
         run_stats = IngestStats()
         try:
             with session_scope() as session:
@@ -819,6 +820,24 @@ def _start_run(site_key: str, mode: str, query: str | None) -> int:
         session.add(run)
         session.flush()
         return run.id
+
+
+def _note_run_meta(run_id: int, adapter: SiteAdapter | None) -> None:
+    """Copy the adapter's account of the run onto the ledger row.
+
+    Only what the adapter tracked: a site on its legacy adapter leaves these null,
+    which is how the admin page tells "not migrated" from "parsed by a recipe".
+    """
+    meta = getattr(adapter, "run_meta", None) or {}
+    if not meta:
+        return
+    with session_scope() as session:
+        run = session.get(CrawlRun, run_id)
+        if run is None:
+            return
+        run.recipe_version = meta.get("recipe_version")
+        run.tier = (meta.get("tier") or None) and str(meta["tier"])[:16]
+        run.healed = bool(meta.get("healed"))
 
 
 def _finish_run(
