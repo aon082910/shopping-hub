@@ -144,6 +144,10 @@ class SiteAdapter(ABC):
         self._fetcher: Optional[Fetcher] = None
         self._browser: Any = None
         self.problem: Optional[tuple[str, str]] = None
+        # What the current run is actually doing, for the crawl ledger: which tier
+        # answered, which recipe version, whether that recipe was a repair. Empty
+        # on the adapters that do not track it.
+        self.run_meta: dict[str, Any] = {}
 
     # -- diagnostics --------------------------------------------------------
 
@@ -603,7 +607,7 @@ class SiteAdapter(ABC):
     def parse_int(text: str | None) -> Optional[int]:
         if not text:
             return None
-        m = re.search(r"[\d,.]+\s*[KkMm万]?", text.replace(" ", ""))
+        m = re.search(r"[\d,.]+\s*[KkMmä¸‡]?", text.replace(" ", ""))
         if not m:
             return None
         token = m.group(0)
@@ -612,7 +616,7 @@ class SiteAdapter(ABC):
             mult, token = 1_000.0, token[:-1]
         elif token[-1] in "Mm":
             mult, token = 1_000_000.0, token[:-1]
-        elif token[-1] == "万":
+        elif token[-1] == "ä¸‡":
             mult, token = 10_000.0, token[:-1]
         try:
             return int(float(token.replace(",", "")) * mult)
