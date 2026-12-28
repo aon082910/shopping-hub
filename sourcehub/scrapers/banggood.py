@@ -23,6 +23,7 @@ from selectolax.parser import HTMLParser
 from ..util.money import parse_price
 from ..util.text import clean, find_gtin
 from .base import RawOffer, SiteAdapter
+from .identity import IdentityAdapter
 
 log = logging.getLogger(__name__)
 
@@ -177,20 +178,14 @@ class _RetailStoreAdapter(SiteAdapter):
         return offer
 
 
-class BanggoodAdapter(_RetailStoreAdapter):
+class BanggoodAdapter(IdentityAdapter):
+    """Identity only: parsed by `sourcehub/recipes/banggood/`."""
+
     key = "banggood"
     name = "Banggood"
     base_url = "https://www.banggood.com"
     home_currency = "USD"
-
-    def search_page_url(self, keyword: str, page: int = 1) -> str:
-        # Confirmed live 2026-12-16. Words are joined with "-"; the old
-        # /search/{kw}/{page}.html form now redirects to a search for the literal
-        # text "usb+hub 1". Pages past the first use the site's own pager links.
-        slug = quote(re.sub(r"[\s/%]+", "-", keyword.strip()))
-        if page <= 1:
-            return f"{self.base_url}/search/{slug}.html"
-        return f"{self.base_url}/search/{slug}/0-0-0-1-1-60-0-price-0-0_p-{page}.html"
+    legacy_parser = False
 
 
 class GearBestAdapter(_RetailStoreAdapter):
