@@ -37,6 +37,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Scrapling's patched stealth Chromium for the `via: stealth` recipes (eBay UK,
 # Best Buy, Octopart). The slim image skips it: those sites fall back to drift.
 RUN scrapling install || true
+# `scrapling install` puts its own patched Chromium in /ms-playwright and can
+# displace the build the Playwright package expects; put that one back so the
+# Playwright sites (Temu, 1688, AliExpress detail) still launch.
+RUN python -m playwright install chromium
 COPY sourcehub/ ./sourcehub/
 COPY config.yaml providers.yaml duty.yaml freight.yaml ./
 COPY docker/entrypoint.sh /entrypoint.sh
