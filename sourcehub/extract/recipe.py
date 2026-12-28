@@ -40,8 +40,8 @@ from ..config import ROOT, config_dir
 
 log = logging.getLogger(__name__)
 
-TIER_KINDS = ("json_blob", "jsonld", "selectors", "sitemap")
-RULE_OPS = ("css", "attr", "regex", "json", "const", "slug")
+TIER_KINDS = ("json_blob", "jsonld", "json", "selectors", "sitemap")
+RULE_OPS = ("css", "attr", "regex", "json", "const", "slug", "template")
 REGEX_FROM = ("text", "html", "url")
 
 DEFAULT_MIN_RECORDS = 3
@@ -102,6 +102,9 @@ class Rule:
         if op == "slug":
             # Turn a URL slug into a title: strip a trailing identifier, then case it.
             return cls(op, str(params.get("strip") or ""), str(params.get("case") or ""))
+        if op == "template":
+            # Build a value from another record field, e.g. a product URL from an id.
+            return cls(op, str(params.get("from") or ""), str(params.get("format") or ""))
         return cls(op, str(params.get("path") or ""))
 
     def to_dict(self) -> dict:
@@ -118,6 +121,8 @@ class Rule:
             return {"regex": {"from": self.a, "pattern": self.b}}
         if self.op == "slug":
             return {"slug": {"strip": self.a, "case": self.b}}
+        if self.op == "template":
+            return {"template": {"from": self.a, "format": self.b}}
         return {"json": {"path": self.a}}
 
 
@@ -177,6 +182,14 @@ class Recipe:
     tiers: list[Tier]
     base_url: str = ""
     search_template: str = ""
+    # Transport for the listing request. Blank `via` means the ordinary path
+    # (`render` in config.yaml decides HTTP or browser); `via: browser` makes the
+    # XHR from inside the page, which carries the site's own cookies and tokens.
+    method: str = "GET"
+    via: str = ""
+    referer: str = ""
+    body: str = ""
+    headers: dict[str, str] = field(default_factory=dict)
     required: list[str] = field(default_factory=lambda: ["url", "title", "site_product_id"])
     min_records: int = DEFAULT_MIN_RECORDS
     min_priced_ratio: float = DEFAULT_MIN_PRICED_RATIO
@@ -186,6 +199,9 @@ class Recipe:
     spec_key: list[Rule] = field(default_factory=list)
     spec_value: list[Rule] = field(default_factory=list)
     spec_split: str = ""
+    # Key/value cells are siblings (dt/dd) rather than inside one node: zip the
+    # matches inside each container instead of reading one pair per container.
+    spec_pairs: bool = False
     learned: bool = False
     source_path: Optional[Path] = None
     # Non-fatal notes from parsing (a rule nobody can use is dropped, not fatal, so
@@ -209,6 +225,16 @@ class Recipe:
             out["base_url"] = self.base_url
         if self.search_template:
             out["search_template"] = self.search_template
+        if self.method != "GET":
+            out["method"] = self.method
+        if self.via:
+            out["via"] = self.via
+        if self.referer:
+            out["referer"] = self.referer
+        if self.body:
+            out["body"] = self.body
+        if self.headers:
+            out["headers"] = dict(self.headers)
         if self.url_pattern:
             out["url_pattern"] = self.url_pattern
         if self.spec_containers:
@@ -219,6 +245,8 @@ class Recipe:
             }
             if self.spec_split:
                 out["specs"]["split"] = self.spec_split
+            if self.spec_pairs:
+                out["specs"]["pairs"] = True
         for tier in self.tiers:
             entry: dict[str, Any] = {"kind": tier.kind,
                                      "fields": {k: [r.to_dict() for r in v]
@@ -272,6 +300,11 @@ def parse_recipe(data: Any, *, site: str = "", phase: str = "",
         tiers=tiers,
         base_url=str(data.get("base_url") or ""),
         search_template=str(data.get("search_template") or ""),
+        method=str(data.get("method") or "GET").upper(),
+        via=str(data.get("via") or "").lower(),
+        referer=str(data.get("referer") or ""),
+        body=str(data.get("body") or ""),
+        headers={str(k): str(v) for k, v in (data.get("headers") or {}).items()},
         required=required,
         # 0 is a meaningful value for both (a sitemap has no prices at all), so the
         # presence of the key decides, not its truthiness.
@@ -283,6 +316,7 @@ def parse_recipe(data: Any, *, site: str = "", phase: str = "",
         spec_key=spec_key,
         spec_value=spec_value,
         spec_split=str(specs.get("split") or ""),
+        spec_pairs=bool(specs.get("pairs")),
         learned=bool(learned),
     )
 

@@ -102,7 +102,7 @@ def capture(adapter: SiteAdapter, keyword: str, with_detail: bool = True) -> dic
         url = sitemap.sitemaps[0]
     else:
         url = adapter.search_page_url(keyword, 1)
-        search_html = _get_html(adapter, url)
+        search_html = _get_html(adapter, url, keyword)
     if not search_html or len(search_html) < 500:
         got = len(search_html or "")
         raise RuntimeError(f"search page for {site_key} came back with only {got} bytes")
@@ -167,13 +167,20 @@ def _trim_sitemap(xml: str, keyword: str) -> str:
             f"{body}</urlset>")
 
 
-def _get_html(adapter: SiteAdapter, url: str) -> str:
+def _get_html(adapter: SiteAdapter, url: str, keyword: str = "") -> str:
     """Fetch through whichever transport this adapter actually uses.
 
     Must match what ``search()`` does, or the fixture captures markup the adapter
     would never see -- a browser-rendered site saved as raw HTTP replays as an empty
     page and looks like selector rot.
     """
+    if keyword and hasattr(adapter, "_fetch_listing"):
+        # A recipe may fetch its listing by a route of its own (an endpoint, a
+        # POST, from inside the browser); the fixture must record that response,
+        # or it replays a page the adapter never sees.
+        recipe = adapter._recipe("search")
+        if recipe is not None:
+            return adapter._fetch_listing(recipe, keyword, 1)
     drivers = getattr(adapter, "drivers", None)
     if drivers is not None and drivers[0] == "browser":
         return adapter.browser.get_html(
@@ -183,6 +190,12 @@ def _get_html(adapter: SiteAdapter, url: str) -> str:
     return adapter.fetch_html(url)
 
 
+def _path_key(url: str) -> str:
+    path = url.split("?")[0].split("#")[0].replace("%20", "+")
+    path = path.replace("+", "").replace("-", "").replace("_", "").lower()
+    return path.rstrip("/")
+
+
 class FixtureFetcher:
     """Stands in for util.http.Fetcher, serving saved HTML instead of the network.
 
@@ -190,16 +203,27 @@ class FixtureFetcher:
     detail URL in the manifest gets the product page, everything else the listing.
     """
 
-    def __init__(self, search_html, detail_html=None, detail_url=None):
+    def __init__(self, search_html, detail_html=None, detail_url=None,
+                 search_url=None):
         self.search_html = search_html
         self.detail_html = detail_html
         self.detail_url = detail_url
+        self.search_url = search_url
         self.requests: list[str] = []
 
     def _is_detail(self, url: str) -> bool:
         if not self.detail_html or not self.detail_url:
             return False
-        return url.split("?")[0] == self.detail_url.split("?")[0]
+        if url.split("?")[0] == self.detail_url.split("?")[0]:
+            return True
+        # A shop with pinned or sponsored slots can serve a different first card on
+        # each request, so the recorded detail URL is not always the one the replay
+        # asks for. Anything that is not the listing request is the product page --
+        # compared loosely, because the keyword lands in the path on some sites and
+        # is spelled "usb+hub" one day and "usb-hub" the next.
+        if self.search_url:
+            return _path_key(url) != _path_key(self.search_url)
+        return False
 
     def _body(self, url: str) -> str:
         return self.detail_html if self._is_detail(url) else self.search_html
@@ -232,13 +256,19 @@ class _FixtureResponse:
 class FixtureBrowser:
     """Stands in for a Playwright session, for the browser-driven adapters."""
 
-    def __init__(self, search_html, detail_html=None, detail_url=None):
-        self._f = FixtureFetcher(search_html, detail_html, detail_url)
+    def __init__(self, search_html, detail_html=None, detail_url=None,
+                 search_url=None):
+        self._f = FixtureFetcher(search_html, detail_html, detail_url, search_url)
         self.requests = self._f.requests
 
     def get_html(self, url, **kwargs) -> str:
         self.requests.append(url)
         return self._f._body(url)
+
+    def fetch_json(self, url, **kwargs):
+        """An XHR the adapter makes from inside the page (a JSON endpoint)."""
+        self.requests.append(url)
+        return json.loads(self._f._body(url))
 
     def close(self) -> None:
         pass
@@ -267,6 +297,7 @@ def bind_fixture(adapter: SiteAdapter, site_key: Optional[str] = None) -> Option
     manifest = load_manifest(site_key)
     detail_html = load_html(site_key, DETAIL_HTML)
     detail_url = manifest.get("detail_url")
+    search_url = manifest.get("search_url")
 
     from .config import get_settings
 
@@ -280,7 +311,7 @@ def bind_fixture(adapter: SiteAdapter, site_key: Optional[str] = None) -> Option
         if hasattr(settings, field):
             setattr(settings, field, "")
 
-    adapter._fetcher = FixtureFetcher(search_html, detail_html, detail_url)
+    adapter._fetcher = FixtureFetcher(search_html, detail_html, detail_url, search_url)
     if hasattr(adapter, "_browser"):
-        adapter._browser = FixtureBrowser(search_html, detail_html, detail_url)
+        adapter._browser = FixtureBrowser(search_html, detail_html, detail_url, search_url)
     return manifest

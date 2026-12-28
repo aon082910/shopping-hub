@@ -14,6 +14,7 @@ so the health report can tell "the page is thinner today" from "the page parsed"
 from __future__ import annotations
 
 import enum
+import json
 import logging
 import re
 from dataclasses import dataclass, field
@@ -32,6 +33,7 @@ log = logging.getLogger(__name__)
 class Tier(enum.Enum):
     JSON_BLOB = "json_blob"
     JSONLD = "jsonld"
+    JSON = "json"
     SELECTORS = "selectors"
     SITEMAP = "sitemap"
     LLM = "llm"
@@ -41,7 +43,7 @@ class Tier(enum.Enum):
         return _RANK[self]
 
 
-_RANK = {Tier.JSON_BLOB: 1, Tier.JSONLD: 2, Tier.SELECTORS: 3, Tier.SITEMAP: 3,
+_RANK = {Tier.JSON_BLOB: 1, Tier.JSON: 1, Tier.JSONLD: 2, Tier.SELECTORS: 3, Tier.SITEMAP: 3,
          Tier.LLM: 4}
 
 
@@ -105,6 +107,12 @@ def _raw_records(tier: Tier, html: str, tree, recipe: Recipe,
                  keyword: str) -> list[Any]:
     if tier.kind == "sitemap":
         return [{"url": u} for u in _sitemap_urls(tier, recipe, html, keyword)]
+    if tier.kind == "json":
+        # The whole response is JSON (an endpoint), records live at one path.
+        try:
+            return _walk(json.loads(html), tier.records_path)
+        except ValueError:
+            return []
     if tier.kind == "selectors":
         for container in tier.containers:
             nodes = tree.css(container) if tree is not None else []
@@ -166,12 +174,24 @@ def _resolve(tier: Tier, raw: Any, recipe: Recipe,
     # A sitemap record is a URL already; everything else is built from the node.
     record: dict = {"url": raw["url"]} if isinstance(raw, dict) and "url" in raw else {}
     order = ["url"] + [f for f in tier.fields if f != "url"]
+    # A template URL needs the id that it is built from, so it is retried after the
+    # other fields have been resolved.
+    deferred: list[Rule] = []
     for name in order:
         for rule in tier.fields.get(name, []):
+            if rule.op == "template" and not record.get(name):
+                deferred.append(rule)
+                continue
             value = _apply(rule, raw, record, recipe, root)
             if value:
                 record[name] = value
                 break
+    for rule in deferred:
+        for name, rules in tier.fields.items():
+            if rule in rules and not record.get(name):
+                value = _apply(rule, raw, record, recipe, root)
+                if value:
+                    record[name] = value
     if record.get("url"):
         record["url"] = absolute_url(recipe.base_url, record["url"]) or record["url"]
     missing = [f for f in recipe.required if not record.get(f)]
@@ -186,6 +206,9 @@ def _apply(rule: Rule, raw: Any, record: dict, recipe: Recipe,
         return _regex(rule, raw, record)
     if rule.op == "slug":
         return _slug(rule, record)
+    if rule.op == "template":
+        source = record.get(rule.a) or ""
+        return rule.b.replace("{value}", str(source)) if source and rule.b else ""
     if isinstance(raw, dict):
         return _from_json(rule, raw)
     if raw is None or not hasattr(raw, "css_first"):

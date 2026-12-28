@@ -12,6 +12,7 @@ callable by `extract: legacy` in config.yaml for as long as it exists.
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Iterator, Optional, Type
 
@@ -20,7 +21,7 @@ from ..extract.cascade import extract
 from ..extract.recipe import Recipe, RecipeError, load_recipe
 from ..util.money import parse_price
 from ..util.text import clean, normalize_gtin
-from .base import RawOffer, SiteAdapter
+from .base import RawOffer, RawTier, SiteAdapter
 
 log = logging.getLogger(__name__)
 
@@ -63,6 +64,12 @@ class RecipeAdapter(SiteAdapter):
             raise NotImplementedError(f"{self.key} search template is not set")
         return template.format(kw=quote_plus(keyword), page=page)
 
+    def search_page_url(self, keyword: str, page: int = 1) -> str:
+        recipe = self._recipe("search")
+        if recipe is not None:
+            return self._search_url(recipe, keyword, page)
+        return super().search_page_url(keyword, page)
+
     # ---------------------------------------------------------------- search
 
     def search(self, keyword: str, max_pages: int | None = None) -> Iterator[RawOffer]:
@@ -71,6 +78,9 @@ class RecipeAdapter(SiteAdapter):
             return
         self.run_meta = {"recipe_version": recipe.version, "tier": None,
                          "healed": recipe.learned}
+        # With no detail phase the listing record is all the page gives, so offers
+        # are complete as fetched and the ingest loop stops asking for detail.
+        self._has_detail = self._recipe("detail") is not None
 
         sitemap = next((t for t in recipe.tiers if t.kind == "sitemap"), None)
         if sitemap is not None:
@@ -94,7 +104,7 @@ class RecipeAdapter(SiteAdapter):
         seen: set[str] = set()
         for page in range(1, (max_pages or self.max_pages) + 1):
             try:
-                body = self.fetch_html(self._search_url(recipe, keyword, page))
+                body = self._fetch_listing(recipe, keyword, page)
             except Exception as e:
                 log.warning("[%s] page %s failed: %s", self.key, page, e)
                 return
@@ -123,6 +133,13 @@ class RecipeAdapter(SiteAdapter):
                 offer = self._offer(record, result.tier.value if result.tier else "")
                 if offer is not None:
                     yield offer
+
+    @staticmethod
+    def _int(value, default: int) -> int:
+        try:
+            return max(1, int(float(str(value).replace(",", ""))))
+        except (TypeError, ValueError):
+            return default
 
     def _price_text(self, record: dict) -> str:
         """A price the money parser can read.
@@ -157,14 +174,46 @@ class RecipeAdapter(SiteAdapter):
             currency=ccy or self.home_currency,
             price_min=pmin,
             price_max=pmax,
-            moq=1,
+            moq=self._int(record.get("moq"), 1),
             seller_name=clean(str(record.get("seller") or "")) or self.name,
+            orders_count=self._int(record.get("orders"), 0) or None,
+            shipping_from=clean(str(record.get("ships_from") or "")) or None,
+            is_verified_supplier=bool(record.get("verified")),
+            detail_fetched=not getattr(self, "_has_detail", True),
             raw={"source": "recipe", "tier": tier},
         )
         image = clean(str(record.get("image") or ""))
         if image:
             offer.image_urls.append(self.abs_url(image) or image)
         return offer
+
+    def _fetch_listing(self, recipe: Recipe, keyword: str, page: int) -> str:
+        """The listing response for one page, by whichever route the recipe names."""
+        from urllib.parse import quote_plus
+
+        url = self._search_url(recipe, keyword, page)
+        body_text = (recipe.body.replace("{kw}", keyword)
+                     .replace("{kw_q}", quote_plus(keyword))
+                     .replace("{page}", str(page)) if recipe.body else "")
+        if recipe.via == "browser":
+            payload = self.browser.fetch_json(
+                url, referer=recipe.referer or None, headers=recipe.headers or None,
+                method=recipe.method,
+                body=json.loads(body_text) if body_text else None,
+            )
+            return payload if isinstance(payload, str) else json.dumps(payload)
+        if recipe.method != "GET" or recipe.via == "http":
+            response = self.fetcher.post(
+                url,
+                json_body=json.loads(body_text) if body_text else None,
+                headers=recipe.headers or None,
+                referer=recipe.referer or None,
+            )
+            return response.text
+        return self.fetch_html(url)
+
+    def extra_headers(self) -> dict[str, str]:
+        return self.legacy_cls.extra_headers(self)
 
     # --------------------------------------------------------------- sitemaps
 
@@ -264,12 +313,18 @@ class RecipeAdapter(SiteAdapter):
             log.debug("[%s] detail failed for %s: %s", self.key, offer.site_product_id, e)
             return offer
 
+        from selectolax.parser import HTMLParser
+
+        if any(t.kind == "jsonld" for t in recipe.tiers):
+            # The recipe names schema.org as a source, so let the shared filler read
+            # the same node: it knows the property names (additionalProperty specs,
+            # image lists, availability) that a field-by-field rule would restate.
+            self.apply_json_ld(offer, HTMLParser(body))
+
         result = extract(recipe, body)
         if not result.records:
             # Nothing matched: schema.org is still worth a look before giving up,
             # it is the one part of the page a site maintains on purpose.
-            from selectolax.parser import HTMLParser
-
             if not self.apply_json_ld(offer, HTMLParser(body)):
                 self.report_problem(
                     "drift", f"detail recipe v{recipe.version} found nothing on "
@@ -290,6 +345,21 @@ class RecipeAdapter(SiteAdapter):
             offer.price_min, offer.price_max, offer.currency = pmin, pmax, ccy or offer.currency
         if record.get("description") and not offer.description:
             offer.description = clean(record["description"])[:8000] or None
+        tiers = record.get("tiers")
+        if tiers:
+            from ..util.money import parse_tiers
+
+            for tier_row in parse_tiers(clean(str(tiers)), offer.currency or "USD"):
+                offer.tiers.append(RawTier(**tier_row))
+            if offer.tiers:
+                offer.moq = min(t.min_qty for t in offer.tiers)
+        if record.get("moq"):
+            offer.moq = self._int(record["moq"], offer.moq)
+        lead = self._int(record.get("lead_time_days"), 0)
+        if 0 < lead < 400:
+            offer.lead_time_days = lead
+        if record.get("fees_note"):
+            offer.fees_note = clean(str(record["fees_note"]))[:512]
         offer.brand = offer.brand or clean(str(record.get("brand") or "")) or None
         offer.mpn = offer.mpn or clean(str(record.get("mpn") or "")) or None
         gtin = normalize_gtin(clean(str(record.get("gtin") or "")))
@@ -311,6 +381,16 @@ class RecipeAdapter(SiteAdapter):
             nodes = tree.css(container)
             if not nodes:
                 continue
+            if recipe.spec_pairs and recipe.spec_key and recipe.spec_value:
+                keys = [n for n in nodes[0].doc.css(recipe.spec_key[0].a)] if False else []
+                keys = [k for rule in recipe.spec_key[:1] for n in nodes
+                        for k in n.css(rule.a)]
+                values = [v for rule in recipe.spec_value[:1] for n in nodes
+                          for v in n.css(rule.a)]
+                for key, value in zip(keys, values):
+                    offer.add_spec(clean(key.text()), clean(value.text()))
+                if offer.specs:
+                    return
             for node in nodes:
                 if recipe.spec_split:
                     # One cell holding "Key: value" lines (Geekbuying and most
