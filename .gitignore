@@ -16,6 +16,7 @@ tests/fixtures/*
 !tests/fixtures/buckydrop/
 !tests/fixtures/lcsc/
 !tests/fixtures/banggood/
+!tests/fixtures/dhgate/
 _shots/
 
 # local editor/agent tooling

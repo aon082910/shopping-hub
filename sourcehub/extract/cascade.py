@@ -125,7 +125,13 @@ def _raw_records(tier: Tier, html: str, tree, recipe: Recipe,
     if tier.kind == "json_blob":
         out: list[Any] = []
         for blob in SiteAdapter.json_blobs(html, *tier.blob_names):
-            out.extend(_walk(blob, tier.records_path))
+            for record in _walk(blob, tier.records_path):
+                # An empty records_path on a list-shaped blob means the items are
+                # the records, not the list itself.
+                if isinstance(record, list):
+                    out.extend(item for item in record if isinstance(item, dict))
+                else:
+                    out.append(record)
         return out
     return []
 

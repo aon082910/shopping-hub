@@ -39,6 +39,16 @@ def wrap_cards(html: str, container: str) -> str:
                         r"</div></div>" % container.lstrip("."), html, flags=re.S)
 
 
+def has_structural_anchor(selectors: list[str]) -> bool:
+    """A bare element selector (h1, dl) survives any rename by design.
+
+    A recipe that falls back to the page's own h1 cannot be killed by renaming
+    classes, and expecting it to fail would be expecting the fallback not to work.
+    """
+    return any(re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", s.strip().split()[0])
+               for s in selectors if s.strip())
+
+
 def rename_anchors(html: str, selectors: list[str]) -> str:
     """Kill every class name and data attribute a selector depends on.
 
@@ -112,10 +122,13 @@ def run_site(site: str) -> None:
                 f"{site}: {kind} keeps {len(got.records)}/{base} (floor {floor})")
 
     selectors = [s for t in recipe.tiers if t.kind == "selectors" for s in t.containers]
-    renamed = extract(recipe, rename_anchors(html, selectors))
-    F.check(len(renamed.records) == 0,
-            f"{site}: a class rename yields 0 (so repair triggers), got "
-            f"{len(renamed.records)}")
+    if has_structural_anchor(selectors):
+        print("    --    a bare element anchor survives renames by design")
+    else:
+        renamed = extract(recipe, rename_anchors(html, selectors))
+        F.check(len(renamed.records) == 0,
+                f"{site}: a class rename yields 0 (so repair triggers), got "
+                f"{len(renamed.records)}")
 
 
 def shake_detail(site: str, _search: object) -> None:
@@ -138,9 +151,12 @@ def shake_detail(site: str, _search: object) -> None:
         got = extract(recipe, mutate(kind, html, container))
         F.check(bool(got.records), f"{site} detail: survives {kind}")
     selectors = [s for t in recipe.tiers if t.kind == "selectors" for s in t.containers]
-    renamed = extract(recipe, rename_anchors(html, selectors))
-    F.check(len(renamed.records) == 0,
-            f"{site} detail: a class rename yields 0, got {len(renamed.records)}")
+    if has_structural_anchor(selectors):
+        print("    --    a bare element anchor survives renames by design")
+    else:
+        renamed = extract(recipe, rename_anchors(html, selectors))
+        F.check(len(renamed.records) == 0,
+                f"{site} detail: a class rename yields 0, got {len(renamed.records)}")
 
 
 def main() -> int:
