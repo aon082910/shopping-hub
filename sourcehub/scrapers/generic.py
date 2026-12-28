@@ -292,7 +292,13 @@ class RecipeAdapter(SiteAdapter):
         from ..extract.heal import HttpLlm, heal
 
         llm = HttpLlm(self.config.extract.get("model") or "")
-        outcome = heal(recipe, body, llm, baseline=self._baseline(recipe))
+        try:
+            outcome = heal(recipe, body, llm, baseline=self._baseline(recipe))
+        except Exception as e:
+            # A repair is a nicety: whatever it does, the crawl it was called from
+            # must still finish.
+            log.warning("[%s] repair crashed: %s", self.key, e)
+            return None
         log.info("[%s] repair: %s (%s)", self.key,
                  "saved" if outcome.saved else "not saved", outcome.reason)
         if not outcome.saved:

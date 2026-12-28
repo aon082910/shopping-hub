@@ -105,6 +105,9 @@ def run() -> None:
         ("no fields at all", {**good_answer(), "fields": {}}, 4),
         ("not json", "I think the price is in a span.", 4),
         ("wrong shape", {"containers": [".x9f2c"]}, 4),
+        ("truncated json", '{"kind": "selectors", "containers": [".x9f2c",}', 4),
+        ("object with a trailing comma and no braces",
+         "Here you go: {kind: selectors}", 4),
     ):
         out = heal(parse_recipe(search_recipe()), broken, FakeLlm(payload),
                    baseline=baseline)
