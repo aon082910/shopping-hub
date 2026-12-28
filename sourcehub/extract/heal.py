@@ -165,10 +165,16 @@ def _candidate(recipe: Recipe, answer: str) -> Recipe:
     try:
         data = json.loads(text)
     except Exception:
+        # Prose or a fence around the object: fall back to the outermost braces.
         start, end = text.find("{"), text.rfind("}")
         if start == -1 or end <= start:
             raise RecipeError("no JSON object in the answer") from None
-        data = json.loads(text[start:end + 1])
+        try:
+            data = json.loads(text[start:end + 1])
+        except Exception:
+            # A truncated or otherwise broken object must be a rejection, not a
+            # crash: an unparseable answer is exactly what the gate is here for.
+            raise RecipeError("the answer is not valid JSON") from None
     if not isinstance(data, dict):
         raise RecipeError("the answer is not an object")
     tier = (data.get("tiers") or [data])[0]
