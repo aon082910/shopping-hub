@@ -1,0 +1,30 @@
+# DHgate product page. The specification block is a dl of dt/dd pairs inside the
+# section the template marks data-section="SectionProductSpecifications" -- the
+# class names on it are hashed, so the section attribute is the durable anchor.
+# The schema.org node carries the image list and the offer price.
+site: dhgate
+phase: detail
+version: 1
+verified: "2026-12-28"
+base_url: https://www.dhgate.com
+url_pattern: '/product/[a-z0-9-]+/\d{6,}\.html'
+required: [title]
+validators:
+  min_records: 1
+  min_priced_ratio: 0.0
+tiers:
+  - kind: jsonld
+    fields:
+      title: [{json: name}]
+      price: [{json: "offers.lowPrice"}, {json: "offers.price"}]
+      images: [{json: image}]
+  - kind: selectors
+    containers: ['[data-section="SectionProductSpecifications"]', "h1"]
+    fields:
+      title: [{css: h1}]
+      description: [{css: "[itemProp='description']"}]
+specs:
+  container: ['[data-section="SectionProductSpecifications"] dl', "dl[itemProp]"]
+  key: [{css: dt}]
+  value: [{css: dd}]
+  pairs: true

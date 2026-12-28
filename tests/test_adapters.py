@@ -60,6 +60,11 @@ SITE_EXPECTATIONS: dict[str, dict] = {
         "why": "discovery is the product sitemap: a URL slug carries no price and "
                "no image, both come from the product page",
     },
+    "lcsc": {
+        "no_detail": True,
+        "why": "the search endpoint already returns tiers, stock, MPN and the photo; "
+               "the product page is a Vue shell",
+    },
     "buckydrop": {
         "no_detail": True,
         "why": "the offer links to a 1688 single-page app; the search record already "

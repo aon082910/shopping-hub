@@ -41,7 +41,7 @@ from ..config import ROOT, config_dir
 log = logging.getLogger(__name__)
 
 TIER_KINDS = ("json_blob", "jsonld", "json", "selectors", "sitemap")
-RULE_OPS = ("css", "attr", "regex", "json", "const", "slug", "template")
+RULE_OPS = ("css", "attr", "regex", "json", "const", "slug", "template", "ladder")
 REGEX_FROM = ("text", "html", "url")
 
 DEFAULT_MIN_RECORDS = 3
@@ -105,6 +105,11 @@ class Rule:
         if op == "template":
             # Build a value from another record field, e.g. a product URL from an id.
             return cls(op, str(params.get("from") or ""), str(params.get("format") or ""))
+        if op == "ladder":
+            # A JSON price ladder (qty/price/currency per step), kept as JSON text so
+            # the record can carry it without the rules learning about RawTier.
+            return cls(op, str(params.get("path") or ""),
+                       "|".join(str(params.get(k) or k) for k in ("qty", "price", "currency")))
         return cls(op, str(params.get("path") or ""))
 
     def to_dict(self) -> dict:
@@ -123,6 +128,13 @@ class Rule:
             return {"slug": {"strip": self.a, "case": self.b}}
         if self.op == "template":
             return {"template": {"from": self.a, "format": self.b}}
+        if self.op == "ladder":
+            qty, price, currency = self.b.split("|")
+            params: dict[str, Any] = {"path": self.a}
+            for key, value in (("qty", qty), ("price", price), ("currency", currency)):
+                if value != key:  # an omitted key falls back to its own name
+                    params[key] = value
+            return {"ladder": params}
         return {"json": {"path": self.a}}
 
 

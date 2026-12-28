@@ -1,0 +1,35 @@
+# DHgate search. The page embeds its whole result set as a "totalProducts" array
+# in a script, which carries more than the DOM does: the card's photo is painted in
+# by client JS and the img tag is empty, so the blob is the only source for it.
+# Note the quoted blob name -- it matches the JSON key "totalProducts" inside the
+# page's state object rather than a window assignment. Ported 2026-12-28 from the
+# legacy adapter and the captured page.
+site: dhgate
+phase: search
+version: 1
+verified: "2026-12-28"
+base_url: https://www.dhgate.com
+url_pattern: '/product/[a-z0-9-]+/\d{6,}\.html'
+search_template: "https://www.dhgate.com/wholesale/search.do?act=search&searchkey={kw}&pageNum={page}"
+required: [url, title, site_product_id]
+validators:
+  min_records: 3
+  min_priced_ratio: 0.5
+tiers:
+  - kind: json_blob
+    blob_names: ['"totalProducts"']
+    fields:
+      site_product_id: [{json: "itemcode"}]
+      url:
+        - json: "productDurl"
+        - json: "productDetailUrl"
+      title:
+        - json: "productname"
+        - json: "alt"
+      price: [{json: "price"}]
+      moq: [{json: "minOrderNum"}]
+      orders: [{json: "recentlysold"}]
+      image:
+        - json: "bigimagepath"
+        - json: "seo300ImagePath"
+      category: [{json: "catalogid"}]

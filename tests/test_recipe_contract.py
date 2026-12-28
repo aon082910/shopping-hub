@@ -28,9 +28,8 @@ F = Failures()
 
 # Sites still on their legacy adapter. Delete a name here when its recipe lands.
 NOT_MIGRATED = {
-    "aliexpress", "alibaba", "1688", "taobao", "tmall", "dhgate",
-    "globalsources", "banggood", "ebay", "bestbuy", "lcsc", "octopart", "temu",
-    "greetbuy",
+    "aliexpress", "alibaba", "1688", "taobao", "tmall",
+    "bestbuy", "ebay", "octopart", "temu", "greetbuy",
 }
 
 
@@ -59,14 +58,17 @@ def main() -> int:
         F.check(result.ok, f"{site}: extracts ok")
         F.check(len(result.records) >= floor,
                 f"{site}: {len(result.records)} records (gate {floor})")
-        priced = sum(1 for r in result.records if r.get("price"))
+        # A JSON ladder counts as priced: it prices the listing better than a single
+        # number would.
+        priced = sum(1 for r in result.records if r.get("price") or r.get("tiers"))
         F.check(priced / max(1, len(result.records)) >= recipe.min_priced_ratio,
                 f"{site}: {priced}/{len(result.records)} priced "
                 f"(gate {recipe.min_priced_ratio:.0%})")
         missing = [r for r in result.records
                    if any(not r.get(f) for f in recipe.required)]
         F.check(not missing, f"{site}: every record has the required fields")
-        zero = [r for r in result.records if r.get("price") in ("0", "0.0", "0.00")]
+        zero = [r for r in result.records if r.get("price") in ("0", "0.0", "0.00")
+                or (r.get("tiers") and '"price": 0' in r["tiers"].replace(" ", ""))]
         F.check(not zero, f"{site}: no record priced at zero")
 
     print("\nmigration coverage")

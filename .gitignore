@@ -14,6 +14,10 @@ tests/fixtures/*
 !tests/fixtures/liuhuamall/
 !tests/fixtures/madeinchina/
 !tests/fixtures/buckydrop/
+!tests/fixtures/lcsc/
+!tests/fixtures/banggood/
+!tests/fixtures/dhgate/
+!tests/fixtures/globalsources/
 _shots/
 
 # local editor/agent tooling

@@ -1,0 +1,44 @@
+# LCSC search. Anonymous JSON endpoint found by hooking the site's own Vue
+# instance (the old wmsc search/global now 404s). The part number is the point of
+# this site: the same string at every distributor, so the matcher can use its
+# exact-identifier path. Ported 2026-12-28 from the legacy adapter, checked live
+# the same day. No detail phase: the product page is a Vue shell and the search
+# record already carries stock, tiers and the photo.
+site: lcsc
+phase: search
+version: 1
+verified: "2026-12-28"
+base_url: https://www.lcsc.com
+url_pattern: '/product-detail/[A-Za-z0-9]+\.html'
+search_template: https://wmsc.lcsc.com/ftps/wm/product/query/list
+method: POST
+headers:
+  Accept: application/json, text/plain, */*
+  Referer: https://www.lcsc.com/
+  Content-Type: application/json
+body: '{"currentPage": {page}, "pageSize": 25, "keyword": "{kw}"}'
+required: [url, title, site_product_id]
+validators:
+  min_records: 3
+  min_priced_ratio: 0.5
+tiers:
+  - kind: json
+    records_path: result.dataList
+    fields:
+      site_product_id: [{json: "productCode"}]
+      url:
+        - template: {from: site_product_id, format: "https://www.lcsc.com/product-detail/{value}.html"}
+      title:
+        - json: "productIntroEn"
+        - json: "productModel"
+      mpn: [{json: "productModel"}]
+      model: [{json: "productModel"}]
+      brand: [{json: "brandNameEn"}]
+      moq: [{json: "minBuyNumber"}]
+      stock: [{json: "stockNumber"}]
+      category: [{json: "catalogName"}]
+      image:
+        - json: "productImageUrl"
+        - json: "productImageUrlBig"
+      tiers:
+        - ladder: {path: "productPriceList", qty: "ladder", price: "usdPrice"}

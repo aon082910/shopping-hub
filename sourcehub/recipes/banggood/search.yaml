@@ -1,0 +1,40 @@
+# Banggood search results. The card is a li[data-product-id] with no stable class
+# of its own, so the data attribute and the -p-<id>.html URL shape are the anchors.
+# Prices sit in span.price (oriprice) next to the old price. Ported 2026-12-28
+# from the legacy adapter and the captured page; the site refuses headless
+# Chromium, so this runs over plain HTTP with a plain client (config.yaml).
+site: banggood
+phase: search
+version: 1
+verified: "2026-12-28"
+base_url: https://www.banggood.com
+url_pattern: '-p-(\d+)\.html'
+search_template: "https://www.banggood.com/search/{kw}.html"
+required: [url, title, site_product_id]
+validators:
+  min_records: 3
+  # 0 because the live page over plain HTTP leaves the card price node empty (the
+  # captured page happened to have it); each product page prices the offer instead,
+  # so a repair must not be rejected for finding what the site actually ships.
+  min_priced_ratio: 0.0
+tiers:
+  - kind: selectors
+    containers: ["li[data-product-id]", "li[class*='product']"]
+    fields:
+      url:
+        - attr: {selector: "a[href*='-p-']", name: href}
+      title:
+        - attr: {selector: "a.title", name: title}
+        - css: "a.title"
+        - attr: {selector: "a[href*='-p-']", name: title}
+      site_product_id:
+        - attr: {selector: "li", name: "data-product-id"}
+        - regex: {from: url, pattern: '-p-(\d+)\.html'}
+      price:
+        - attr: {selector: ".price", name: oriprice}
+        - css: ".price"
+      image:
+        - attr: {selector: "img", name: "data-src"}
+        - attr: {selector: "img", name: src}
+      rating: [{css: ".review-text"}]
+      ships_from: [{attr: {selector: "li", name: "data-product-warehouse"}}]

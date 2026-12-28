@@ -32,24 +32,61 @@ F = Failures()
 KEEP_RATIO = 0.9   # a structural change may cost a tenth of the page, not more
 
 
+def find_token(container: str) -> str:
+    """The text an anchor hangs on, without its element prefix.
+
+    `li.card-box`, `.card-box` and `li[data-product-id]` mean the class card-box
+    and the attribute data-product-id; keeping the element prefix would make a
+    find() look for text that never appears in the page.
+    """
+    attr = re.search(r"\[([A-Za-z-]+)", container)
+    if attr:
+        return attr.group(1)
+    return re.sub(r"^[A-Za-z][A-Za-z0-9]*", "", container).lstrip(".# ").strip()
+
+
 def wrap_cards(html: str, container: str) -> str:
     """Put every card inside two extra divs, as a redesign often does."""
-    tag = r"<li class=\"%s\">(.*?)</li>" % re.escape(container.lstrip("."))
-    return re.sub(tag, r'<div class="wrap"><div class="inner"><li class="%s">\1</li>'
-                        r"</div></div>" % container.lstrip("."), html, flags=re.S)
+    token = find_token(container)
+    if not token:
+        return html
+    tag = re.match(r"[A-Za-z][A-Za-z0-9]*", container)
+    tag = tag.group(0) if tag else "li"
+    pattern = rf"<{tag}([^>]*{re.escape(token)}[^>]*)>(.*?)</{tag}>"
+    return re.sub(pattern,
+                  rf'<div class="wrap"><div class="inner"><{tag}\1>\2</{tag}>'
+                  rf"</div></div>", html, flags=re.S)
 
 
-def rename_classes(html: str, selectors: list[str]) -> str:
-    """Kill every class name a selector depends on.
+def has_structural_anchor(selectors: list[str]) -> bool:
+    """A bare element selector (h1, dl) survives any rename by design.
+
+    A recipe that falls back to the page's own h1 cannot be killed by renaming
+    classes, and expecting it to fail would be expecting the fallback not to work.
+    """
+    return any(re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", s.strip().split()[0])
+               for s in selectors if s.strip())
+
+
+def rename_anchors(html: str, selectors: list[str]) -> str:
+    """Kill every class name and data attribute a selector depends on.
 
     All of them, not just the first: a recipe deliberately has a fallback chain, and
     renaming one candidate only would leave the fallback answering and prove nothing.
+    Class names appear as `class="..."` and data attributes as their own names, so
+    both are replaced wherever they occur.
     """
-    names: list[str] = []
+    classes: list[str] = []
+    attrs: list[str] = []
     for selector in selectors:
-        names += re.findall(r"\.([A-Za-z_][\w-]*)", selector)
-    for index, name in enumerate(dict.fromkeys(names)):
+        classes += re.findall(r"\.([A-Za-z_][\w-]*)", selector)
+        attrs += re.findall(r"\[([A-Za-z-]+)[^]]*\]", selector)
+    for index, name in enumerate(dict.fromkeys(classes)):
         html = re.sub(rf"(?<![\w-]){re.escape(name)}(?![\w-])", f"x{index}f2c", html)
+    for name in dict.fromkeys(attrs):
+        if not name.startswith("data-"):
+            continue
+        html = html.replace(name, f"data-x{len(name)}f2c")
     return html
 
 
@@ -63,7 +100,16 @@ def mutate(kind: str, html: str, container: str) -> str:
     if kind == "doubled":
         return html + html
     if kind == "truncated":
-        return html[: int(len(html) * 0.6)]
+        # Cut after the third card, not at a raw percentage: a page whose head is
+        # nine tenths boilerplate loses every card at 60%, and the point of this
+        # shake is "a partial page yields its cards or nothing", not "60% is magic".
+        mark = find_token(container)
+        cut = -1
+        for _ in range(3):
+            cut = html.find(mark, cut + 1)
+            if cut == -1:
+                return html[: int(len(html) * 0.6)]
+        return html[: cut + 4000]
     return html
 
 
@@ -88,10 +134,22 @@ def run_site(site: str) -> None:
     base = len(real.records)
     print(f"    {base} records unshaken")
 
+    # The container that actually matches this page, not merely the first listed:
+    # a fallback further down the chain can be the one in live use, and shaking a
+    # selector that matches nothing proves nothing either way.
+    from selectolax.parser import HTMLParser
+
+    tree = HTMLParser(html)
     container = ""
     for tier in recipe.tiers:
-        if tier.kind == "selectors" and tier.containers:
-            container = tier.containers[0]
+        if tier.kind != "selectors":
+            continue
+        for candidate in tier.containers:
+            if tree.css(candidate):
+                container = candidate
+                break
+        if container:
+            break
     if not container:
         print("    --    no selector container in search; shaking the detail page")
         shake_detail(site, real)
@@ -104,10 +162,13 @@ def run_site(site: str) -> None:
                 f"{site}: {kind} keeps {len(got.records)}/{base} (floor {floor})")
 
     selectors = [s for t in recipe.tiers if t.kind == "selectors" for s in t.containers]
-    renamed = extract(recipe, rename_classes(html, selectors))
-    F.check(len(renamed.records) == 0,
-            f"{site}: a class rename yields 0 (so repair triggers), got "
-            f"{len(renamed.records)}")
+    if has_structural_anchor(selectors):
+        print("    --    a bare element anchor survives renames by design")
+    else:
+        renamed = extract(recipe, rename_anchors(html, selectors))
+        F.check(len(renamed.records) == 0,
+                f"{site}: a class rename yields 0 (so repair triggers), got "
+                f"{len(renamed.records)}")
 
 
 def shake_detail(site: str, _search: object) -> None:
@@ -126,13 +187,23 @@ def shake_detail(site: str, _search: object) -> None:
     if not base:
         F.check(False, f"{site}: the unshaken detail fixture already fails")
         return
-    for kind in ("wrapped", "comments", "whitespace", "truncated"):
+    for kind in ("wrapped", "comments", "whitespace"):
         got = extract(recipe, mutate(kind, html, container))
         F.check(bool(got.records), f"{site} detail: survives {kind}")
+    # A detail page cut short can legitimately have lost the block its data lives
+    # in (DHgate's schema.org node sits near the end); surviving that means no
+    # records rather than half-formed ones.
+    got = extract(recipe, mutate("truncated", html, container))
+    F.check(bool(got.records) or not got.ok,
+            f"{site} detail: truncation yields records or nothing, got "
+            f"{len(got.records)}")
     selectors = [s for t in recipe.tiers if t.kind == "selectors" for s in t.containers]
-    renamed = extract(recipe, rename_classes(html, selectors))
-    F.check(len(renamed.records) == 0,
-            f"{site} detail: a class rename yields 0, got {len(renamed.records)}")
+    if has_structural_anchor(selectors):
+        print("    --    a bare element anchor survives renames by design")
+    else:
+        renamed = extract(recipe, rename_anchors(html, selectors))
+        F.check(len(renamed.records) == 0,
+                f"{site} detail: a class rename yields 0, got {len(renamed.records)}")
 
 
 def main() -> int:
