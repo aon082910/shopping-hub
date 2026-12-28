@@ -27,9 +27,13 @@ from sourcehub.scrapers.registry import ADAPTERS
 F = Failures()
 
 # Sites still on their legacy adapter. Delete a name here when its recipe lands.
+# Sites still on their old adapter, and why. Every one is deliberate rather than
+# unfinished: aliexpress/bestbuy/ebay/octopart run official APIs, 1688/taobao/tmall
+# run the provider path, temu uses a hosted no-login scraper (or a saved session).
+# alibaba and greetbuy are disabled in config.yaml and so do not appear here.
 NOT_MIGRATED = {
-    "aliexpress", "alibaba", "1688", "taobao", "tmall",
-    "bestbuy", "ebay", "octopart", "temu", "greetbuy",
+    "aliexpress", "1688", "taobao", "tmall",
+    "bestbuy", "ebay", "octopart", "temu",
 }
 
 
