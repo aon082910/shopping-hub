@@ -35,10 +35,10 @@ from .recipe import (Recipe, RecipeError, cooldown_active, load_recipe,
 
 log = logging.getLogger(__name__)
 
-MAX_HTML_CHARS = 250_000
+MAX_HTML_CHARS = 120_000
 SYSTEM_PROMPT = """You repair web scraper rules for an e-commerce price comparison \
 crawler. You are given one HTML page and the job it must do. Answer with ONE JSON \
-object and nothing else.
+object and nothing else: no prose, no reasoning, no markdown fence.
 
 Shape:
 {"kind": "selectors" | "json_blob" | "jsonld",
@@ -85,7 +85,9 @@ class HttpLlm:
         resp = httpx.post(
             f"{self.base_url}/chat/completions",
             headers=headers,
-            json={"model": self.model, "max_tokens": 2000,
+            # A reasoning model spends this before it starts writing; 2000 cut it off
+            # mid-sentence and every answer came back as prose.
+            json={"model": self.model, "max_tokens": 3000,
                   "messages": [{"role": "system", "content": system},
                                {"role": "user", "content": user}]},
             timeout=120,
@@ -155,26 +157,31 @@ def _prompt(recipe: Recipe, html: str, floor: int) -> str:
         f"product URLs look like: {shape}\n"
         f"fields required on every record: {', '.join(recipe.required)}\n"
         f"you must be able to match at least {floor} records on this page\n\n"
-        "page html follows (trimmed, scripts kept):\n"
-        + html[:MAX_HTML_CHARS]
+        "page html follows (trimmed):\n" + _compact(html)
     )
 
 
+def _compact(html: str) -> str:
+    """The page with style blocks and script bodies dropped, then capped.
+
+    A raw marketplace page is mostly boilerplate; 250 KB of it was enough for a
+    reasoning model to use up its answer budget before writing anything. Styles
+    never carry a record and are removed whole; scripts are kept only when they
+    could hold data (`window.` globals, JSON-LD).
+    """
+    html = re.sub(r"(?is)<style[^>]*>.*?</style>", " ", html or "")
+    html = re.sub(r"(?is)<script(?![^>]*(?:ld\+json))[^>]*>"
+                  r"(?![^<]*window\.).*?</script>", " ", html)
+    html = re.sub(r"[ \t]+", " ", html)
+    html = re.sub(r"\n\s*\n+", "\n", html)
+    return html[:MAX_HTML_CHARS]
+
+
+WANTED_KEYS = ("kind", "containers", "blob_names", "fields")
+
+
 def _candidate(recipe: Recipe, answer: str) -> Recipe:
-    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", (answer or "").strip())
-    try:
-        data = json.loads(text)
-    except Exception:
-        # Prose or a fence around the object: fall back to the outermost braces.
-        start, end = text.find("{"), text.rfind("}")
-        if start == -1 or end <= start:
-            raise RecipeError("no JSON object in the answer") from None
-        try:
-            data = json.loads(text[start:end + 1])
-        except Exception:
-            # A truncated or otherwise broken object must be a rejection, not a
-            # crash: an unparseable answer is exactly what the gate is here for.
-            raise RecipeError("the answer is not valid JSON") from None
+    data = _first_object(answer or "")
     if not isinstance(data, dict):
         raise RecipeError("the answer is not an object")
     tier = (data.get("tiers") or [data])[0]
@@ -190,6 +197,33 @@ def _candidate(recipe: Recipe, answer: str) -> Recipe:
         "url_pattern": recipe.url_pattern,
         "tiers": [tier],
     })
+
+
+def _first_object(text: str) -> object:
+    """The first JSON object in an answer that looks like a tier.
+
+    A model that reasons before answering often wraps the object in prose, and a
+    truncated one leaves broken JSON behind. Every `{` is tried with raw_decode and
+    the first parse that carries recipe keys wins; when nothing parses the error
+    names what was actually wrong.
+    """
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
+    decoder = json.JSONDecoder()
+    start = text.find("{")
+    tried = 0
+    while start != -1 and tried < 40:
+        tried += 1
+        try:
+            value, _ = decoder.raw_decode(text[start:])
+        except ValueError:
+            start = text.find("{", start + 1)
+            continue
+        if isinstance(value, dict) and any(k in value for k in WANTED_KEYS):
+            return value
+        start = text.find("{", start + 1)
+    if "{" not in text:
+        raise RecipeError("no JSON object in the answer")
+    raise RecipeError("the answer is not valid JSON")
 
 
 def _verdict(candidate: Recipe, html: str, floor: int) -> str:
