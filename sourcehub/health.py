@@ -57,10 +57,13 @@ class SiteHealth:
     last_run: Optional[dt.datetime]
     active_offers: int
     detail: str = ""
+    recipe_version: Optional[int] = None
+    tier: str = ""
+    healed: bool = False
 
     @property
     def needs_attention(self) -> bool:
-        return self.status in ("broken", "degraded", "blocked")
+        return self.status in ("broken", "drifted", "degraded", "blocked")
 
 
 def _avg(values: list[int]) -> float:
@@ -105,7 +108,8 @@ def adapter_health(session: Session) -> list[SiteHealth]:
         recent_avg = _avg([r.offers_seen or 0 for r in recent])
         baseline_avg = _avg([r.offers_seen or 0 for r in baseline])
         failures = sum(1 for r in recent if r.ok is False)
-        last_run = runs[0].started_at
+        last = runs[0]
+        last_run = last.started_at
 
         age_days = (now - last_run).days if last_run else 999
 
@@ -113,7 +117,9 @@ def adapter_health(session: Session) -> list[SiteHealth]:
             status = "blocked"
             detail = f"{failures}/{len(recent)} recent runs errored"
         elif recent_avg == 0 and baseline_avg > 0:
-            status = "broken"
+            # A zero yield with a recipe tier recorded is the rules not fitting any
+            # more, not the site refusing us. Different fix, different status.
+            status = "drifted" if last.tier else "broken"
             detail = (f"0 listings across {len(recent)} runs; "
                       f"used to average {baseline_avg:.0f}")
         elif recent_avg == 0:
@@ -134,8 +140,13 @@ def adapter_health(session: Session) -> list[SiteHealth]:
             status = "ok"
             detail = f"averaging {recent_avg:.0f} listings per run"
 
+        if last.healed and recent_avg > 0 and status == "ok":
+            status = "healed"
+            detail = f"rules repaired to v{last.recipe_version or '?'}; {detail}"
+
         out.append(SiteHealth(site.key, site.name, status, len(recent), recent_avg,
-                              baseline_avg, failures, last_run, active, detail))
+                              baseline_avg, failures, last_run, active, detail,
+                              last.recipe_version, last.tier or "", bool(last.healed)))
     return out
 
 
@@ -146,6 +157,7 @@ def health_summary(session: Session) -> dict:
         "attention": [r for r in rows if r.needs_attention],
         "counts": {
             s: sum(1 for r in rows if r.status == s)
-            for s in ("ok", "degraded", "broken", "blocked", "idle", "new", "disabled")
+            for s in ("ok", "healed", "degraded", "broken", "drifted", "blocked",
+                      "idle", "new", "disabled")
         },
     }

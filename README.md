@@ -6,7 +6,7 @@ Sites that don't ship to the US are marked, and the product page shows what a fo
 
 ![Shopping Hub home page: catalog summary, newest listings, categories and sources](docs/screenshot.png)
 
-Image: [allornothing/shopping-hub](https://hub.docker.com/r/allornothing/shopping-hub) · Source: [aon082910/shopping-hub](https://github.com/aon082910/shopping-hub)
+Image: [allornothing/shopping-hub](https://hub.docker.com/r/allornothing/shopping-hub) Â· Source: [aon082910/shopping-hub](https://github.com/aon082910/shopping-hub)
 
 ## Install
 
@@ -63,6 +63,14 @@ Sessions last 30 days. Change the password or sign out on the **Account** page; 
 Scripts that used the JSON API without signing in now get `401`. The old `SOURCEHUB_ADMIN_TOKEN` is ignored (the log says so); remove it.
 
 Use the `slim` tag if you don't want the bundled browser (about 0.3 GB instead of 1.2 GB). It skips eBay, 1688, Taobao and Tmall.
+
+## How the pages are read
+
+Each site is parsed by a recipe: a small YAML file of ordered rules for a listing and for a product page, in `sourcehub/recipes/<site>/`. A rule can read the site's own JSON, its schema.org markup, a CSS selector or a URL shape, and every field has a fallback list, so ordinary markup reshuffles do not break a site. Where a shop has no working search at all, the recipe reads its product sitemap instead.
+
+When a page stops matching, the crawl asks the configured LLM gateway for new rules and keeps them only if the repair finds at least as many listings as the site usually does. Learned rules live in `/config/recipes/` (shipped ones in the image), the last three versions are kept, and a site repairs at most once every 6 hours. `extract: legacy` in a site's block of `config.yaml` pins it back to the hand-written adapter; `heal: false` turns repair off for it.
+
+Repairs are rate-limited and reviewed only by their own result: an answer that finds too little, prices a listing at zero or produces the wrong URL shape is thrown away and the old recipe stays. The **Parse** column on the admin page shows each site's recipe version and tier.
 
 ## Read before crawling
 

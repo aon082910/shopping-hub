@@ -1,0 +1,35 @@
+# Chinavasion product page (2026 template). The product block is .product_box; its
+# own price is client-injected and often absent (an out-of-stock page shows only the
+# related-product prices), so price is read from inside .price_box and left empty
+# when the template does not fill it. Specs are prose lines in #specs, split on the
+# "Key: value" colon rather than being read as separate cells.
+site: chinavasion
+phase: detail
+version: 1
+verified: "2026-12-27"
+base_url: https://www.chinavasion.com
+url_pattern: '/wholesale/.+-[a-z]{3}-[a-z0-9]{6,}$'
+required: [title]
+validators:
+  min_records: 1
+  min_priced_ratio: 0.0
+tiers:
+  - kind: selectors
+    containers: ["div.product_box", "div.wj-product-detail"]
+    fields:
+      title: [{css: "h1.fn"}, {css: "h1"}]
+      mpn: [{css: ".product_code .code"}]
+      price:
+        - attr: {selector: "[data-price]", name: "data-price"}
+        - css: ".price_box .ccy"
+      description:
+        - css: {selector: "#overview", doc: true}
+        - attr: {selector: "meta[name='description']", name: "content", doc: true}
+      image:
+        - attr: {selector: "meta[property='og:image']", name: "content", doc: true}
+        - attr: {selector: ".pix_box img", name: "src"}
+specs:
+  container: ["#specs p", ".pro_info_parameters p"]
+  key: [{css: "p"}]
+  value: [{css: "p"}]
+  split: "\n"

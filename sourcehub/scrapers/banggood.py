@@ -55,13 +55,18 @@ class _RetailStoreAdapter(SiteAdapter):
             if not cards:
                 log.info("[%s] no cards on page %s for %r", self.key, page, keyword)
                 return
-            for card in cards:
-                try:
-                    offer = self._parse_card(card)
-                    if offer:
-                        yield offer
-                except Exception as e:
-                    log.debug("[%s] bad card: %s", self.key, e)
+            # A sponsored slot repeats a listing that also appears organically; the
+            # same product twice would cost a second detail fetch for nothing.
+            def parsed():
+                for card in cards:
+                    try:
+                        offer = self._parse_card(card)
+                        if offer:
+                            yield offer
+                    except Exception as e:
+                        log.debug("[%s] bad card: %s", self.key, e)
+
+            yield from self.dedupe(parsed())
 
     def _parse_card(self, card) -> Optional[RawOffer]:
         link = card.css_first("a[href*='-p-'], a.title, a[class*='title'], h3 a, a")

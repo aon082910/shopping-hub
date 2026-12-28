@@ -15,10 +15,13 @@ from .scrapers.base import RawOffer, SiteAdapter
 from .util.http import BlockedError, FetchError
 
 # Statuses that point at this project's code rather than at the site or the setup.
-BROKEN = ("FAIL", "ERROR")
+# DRIFT is the recipe engine saying the page no longer fits its rules: still this
+# project's code to fix, so it opens an issue like FAIL and ERROR do.
+BROKEN = ("FAIL", "ERROR", "DRIFT")
 STATUSES = ("ok", "SKIP", "BLOCKED", "LOGIN", "NETWORK") + BROKEN
 
-_REPORTED = {"blocked": "BLOCKED", "login": "LOGIN", "not_configured": "SKIP"}
+_REPORTED = {"blocked": "BLOCKED", "login": "LOGIN", "not_configured": "SKIP",
+             "drift": "DRIFT"}
 
 
 class _ExceptionCollector(logging.Handler):

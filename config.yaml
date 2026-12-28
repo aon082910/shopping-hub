@@ -200,6 +200,10 @@ sites:
     enabled: true
     delay_seconds: 2.5
     concurrency: 2
+    # Its own search only matches titles it actually stocks: "usb hub" returns
+    # nothing today while "mini pc" returns a page, so the daily check uses the
+    # keyword that exists rather than reporting a false zero.
+    selftest_keyword: mini pc
 
   banggood:
     enabled: true
@@ -254,6 +258,19 @@ sites:
     enabled: true
     delay_seconds: 3.0
     concurrency: 1
+
+# ------------------------------------------------------------------ extraction
+# Each site is parsed by a recipe (sourcehub/recipes/<site>/), so a redesign is a
+# rules edit rather than a code change. When a page stops fitting its recipe the
+# crawl asks the LLM gateway below for new rules and keeps them only if they find
+# at least as many listings as the site usually does -- see sourcehub/extract/.
+extract:
+  # The housekeeping model, not the translation one: this runs once per broken
+  # page, not once per string. Blank means LLM_MODEL.
+  model: ""
+  # Per-site `heal: false` turns repair off for one site; `extract: legacy` in a
+  # site's own block pins it back to its hand-written adapter.
+  heal: true
 
 matching:
   # Two offers merge into one canonical product when the weighted score clears this.

@@ -854,6 +854,74 @@ def cmd_agent_auth(args) -> int:
     return 0
 
 
+def cmd_learn_site(args) -> int:
+    """Ask the model for a recipe for a site that has none, and prove it on the page.
+
+    Development tool: the result is printed for review and only written with
+    --write, so a bad draft never becomes the shipped rules by accident.
+    """
+    import yaml
+
+    from .extract.heal import HttpLlm, heal
+    from .extract.recipe import (load_recipe, override_root, parse_recipe,
+                                 shipped_root)
+    from .scrapers.registry import get_adapter
+
+    site = args.site
+    adapter = get_adapter(site)
+    keyword = args.keyword or adapter.site_cfg.get("selftest_keyword") or "usb hub"
+
+    llm = HttpLlm()
+    if not llm.configured:
+        print("No LLM gateway configured: set LLM_BASE_URL (and LLM_API_KEY).")
+        return 2
+
+    try:
+        url = adapter.search_page_url(keyword, 1)
+        body = _fetch_for_learning(adapter, keyword, url)
+    except Exception as e:
+        print(f"{site}: could not fetch {url}: {e}")
+        return 1
+
+    stub = parse_recipe({
+        "site": site, "phase": "search", "version": 0,
+        "base_url": adapter.base_url, "search_template": adapter.SEARCH or "",
+        "required": ["url", "title", "site_product_id"],
+        "validators": {"min_records": min(3, args.expect)},
+        "tiers": [{"kind": "selectors", "containers": [".zzz-never-matches"],
+                   "fields": {f: [{"css": "a"}] for f in
+                              ("url", "title", "site_product_id")}}],
+    })
+    # Nothing matches on a `body`/`a` stub, so heal() always starts from scratch.
+    outcome = heal(stub, body, llm, baseline=args.expect, force=True)
+    print(f"{site}: {outcome.reason}")
+    if not outcome.saved:
+        return 1
+
+    learned = load_recipe(site, "search")
+    text = yaml.safe_dump(learned.to_dict(), sort_keys=False, allow_unicode=True,
+                          width=100)
+    print(text)
+    if args.write:
+        target = shipped_root() / site / "search.yaml"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+        # Drop the copy in the override folder, or it would shadow the shipped one.
+        override_root().joinpath(f"{site}.search.yaml").unlink(missing_ok=True)
+        print(f"written to {target}")
+    return 0
+
+
+def _fetch_for_learning(adapter, keyword: str, url: str) -> str:
+    if hasattr(adapter, "_fetch_listing"):
+        from .extract.recipe import load_recipe
+
+        recipe = load_recipe(adapter.key, "search")
+        if recipe is not None:
+            return adapter._fetch_listing(recipe, keyword, 1)
+    return adapter.fetch_html(url)
+
+
 def cmd_provider_probe(args) -> int:
     """Call a configured provider and show what the field mapping extracted.
 
@@ -1384,6 +1452,16 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--save-fixture", action="store_true",
                    help="save the fetched HTML to tests/fixtures/ for offline replay")
     t.set_defaults(func=cmd_selftest)
+
+    ls = sub.add_parser("learn-site",
+                        help="draft a search recipe for a site and check it live")
+    ls.add_argument("site", help="site key")
+    ls.add_argument("--keyword", help="search term to learn from")
+    ls.add_argument("--write", action="store_true",
+                    help="save it under sourcehub/recipes/ instead of printing it")
+    ls.add_argument("--expect", type=int, default=3,
+                    help="records the answer must find to be accepted (default 3)")
+    ls.set_defaults(func=cmd_learn_site)
 
     fx = sub.add_parser("fixtures", help="list saved adapter fixtures")
     fx.set_defaults(func=cmd_fixtures)

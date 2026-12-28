@@ -1,0 +1,38 @@
+# Geekbuying search results. Ported 2026-12-27 from the fixture captured
+# 2026-08-30 and re-checked live. Rules are in preference order: the data-*
+# attributes the theme already writes, then the visible title, then URL shapes.
+site: geekbuying
+phase: search
+version: 1
+verified: "2026-12-27"
+base_url: https://www.geekbuying.com
+search_template: https://www.geekbuying.com/search/{kw}?page={page}
+url_pattern: '-(\d{5,})\.html$'
+required: [url, title, site_product_id]
+validators:
+  min_records: 3
+  min_priced_ratio: 0.5
+tiers:
+  - kind: selectors
+    containers: [".searchResultItem", ".goodsItem", ".product-item", "li[class*='goods']"]
+    fields:
+      url:
+        - attr: {selector: "a[href]", name: href}
+        - regex: {from: html, pattern: '(https://www\.geekbuying\.com/item/[^"'' <]+\.html)'}
+      title:
+        - attr: {selector: "a[href]", name: title}
+        - css: ".pro_title"
+        - css: "[class*='title']"
+      site_product_id:
+        - attr: {selector: "[data-id]", name: "data-id"}
+        - attr: {selector: "[data-productid]", name: "data-productid"}
+        - regex: {from: url, pattern: '-(\d{5,})\.html'}
+      price:
+        - attr: {selector: "a[data-price]", name: "data-price"}
+        - attr: {selector: "[data-price]", name: "data-price"}
+        - css: "[class*='price']"
+      image:
+        - attr: {selector: "img", name: "data-src"}
+        - attr: {selector: "img", name: src}
+      currency:
+        - attr: {selector: "[currencyCode]", name: "currencyCode"}

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Admin — Shopping Hub{% endblock %}
+{% block title %}Admin â€” Shopping Hub{% endblock %}
 
 {% block content %}
 {% set site_by_key = {} %}
@@ -52,7 +52,7 @@
   <div class="tablewrap">
   <table class="table">
     <thead><tr>
-      <th>Site</th><th>Status</th>
+      <th>Site</th><th>Status</th><th class="hide-sm">Parse</th>
       <th class="num hide-sm">Recent</th><th class="num hide-sm">Usual</th><th class="num">Live listings</th>
       <th></th>
     </tr></thead>
@@ -64,8 +64,13 @@
           {% if s and s.needs_agent %}<span class="tag tag-warn">agent needed</span>{% endif %}
           <div class="small muted">{{ r.detail }}</div></td>
         <td>
-          {% if r.status in ('broken', 'blocked', 'degraded') %}<span class="tag tag-warn">{{ r.status }}</span>
+          {% if r.status in ('broken', 'drifted', 'blocked', 'degraded') %}<span class="tag tag-warn">{{ r.status }}</span>
           {% else %}{{ r.status }}{% endif %}
+        </td>
+        <td class="hide-sm">
+          {% if r.recipe_version %}v{{ r.recipe_version }}{% else %}<span class="dash">&mdash;</span>{% endif %}
+          {% if r.tier %}<div class="small muted">{{ r.tier }}</div>{% endif %}
+          {% if r.healed %}<div class="small muted">repaired</div>{% endif %}
         </td>
         <td class="num hide-sm">{% if r.recent_runs %}{{ '%.0f'|format(r.recent_avg) }}{% else %}<span class="dash">&mdash;</span>{% endif %}</td>
         <td class="num hide-sm">{% if r.recent_runs %}{{ '%.0f'|format(r.baseline_avg) }}{% else %}<span class="dash">&mdash;</span>{% endif %}</td>

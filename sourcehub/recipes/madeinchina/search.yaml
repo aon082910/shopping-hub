@@ -1,0 +1,44 @@
+# Made-in-China search results. The card is .list-node inside .prod-list; the
+# price is a real FOB range and the MOQ is explicit. Ported 2026-12-27 from the
+# legacy adapter after re-capturing the live page (the older .prod-item wrapper is
+# gone; .list-node survived).
+site: madeinchina
+phase: search
+version: 1
+verified: "2026-12-27"
+base_url: https://www.made-in-china.com
+url_pattern: '/product/[A-Za-z0-9]+/'
+search_template: "https://www.made-in-china.com/productdirectory.do?word={kw}&file=&subaction=hunt&style=b&mode=and&code=0&comProvince=nolimit&order=0&isOpenCorrection=1&page={page}"
+required: [url, title, site_product_id]
+validators:
+  min_records: 3
+  min_priced_ratio: 0.5
+tiers:
+  - kind: selectors
+    containers: [".prod-list .list-node", ".list-node", ".search-list li"]
+    fields:
+      url:
+        - attr: {selector: "h2.product-name a", name: href}
+        - regex: {from: html, pattern: '(https://[a-z0-9.-]+\.made-in-china\.com/product/[A-Za-z0-9]+/[^"'' ]+\.html)'}
+      title:
+        - attr: {selector: "h2.product-name a", name: title}
+        - css: "h2.product-name a"
+      site_product_id:
+        - attr: {selector: "[data-prod-id]", name: "data-prod-id"}
+        - regex: {from: url, pattern: '/product/([A-Za-z0-9]+)/'}
+      price:
+        - css: ".price-info .price"
+        - css: ".price"
+      moq:
+        - regex: {from: text, pattern: '([\d,]+)\s*(?:Pieces|Sets|Units|Bags|Boxes|Pairs|Meters|Tons)?\s*\(MOQ\)'}
+      seller:
+        - css: ".company-name"
+        - css: "[class*='company']"
+      ships_from:
+        - css: "[class*='province']"
+      verified:
+        - css: "b[data-icon-alt*='Secured'], [class*='certified']"
+      image:
+        - attr: {selector: ".img-thumb-inner img", name: load-src}
+        - attr: {selector: ".img-thumb-inner img", name: "data-src"}
+        - attr: {selector: ".img-thumb-inner img", name: src}
