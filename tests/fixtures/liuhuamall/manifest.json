@@ -1,0 +1,9 @@
+{
+  "site": "liuhuamall",
+  "keyword": "dress",
+  "search_url": "https://www.liuhuamall.com/api/search/buyer/goods?pageNum=1&pageSize=30&sort=def_desc&keyword=dress&filter=%7B%22keyword%22%3A%22dress%22%2C%22sort%22%3A%7B%22name%22%3A%22def%22%2C%22order%22%3A%22desc%22%7D%2C%22categoryId%22%3A%22%22%2C%22price%22%3A%7B%22ge%22%3A0%2C%22le%22%3A200%7D%2C%22goodsCustomTypeList%22%3A%5B0%2C0%5D%2C%22moq%22%3A%7B%22lt%22%3A0%7D%7D",
+  "captured_at": "2026-12-27T23:37:08+00:00",
+  "search_bytes": 61305,
+  "synthetic": false,
+  "offers_parsed": 30
+}

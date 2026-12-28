@@ -60,6 +60,11 @@ SITE_EXPECTATIONS: dict[str, dict] = {
         "why": "discovery is the product sitemap: a URL slug carries no price and "
                "no image, both come from the product page",
     },
+    "buckydrop": {
+        "no_detail": True,
+        "why": "the offer links to a 1688 single-page app; the search record already "
+               "carries price, MOQ, sales and photo",
+    },
 }
 
 
@@ -124,6 +129,9 @@ def check_offers(site: str, offers: list) -> None:
 
 
 def check_detail(site: str, adapter, offer, manifest: dict) -> None:
+    if expectation(site, "no_detail", False):
+        print(f"    --    no detail phase ({SITE_EXPECTATIONS[site].get('why', '')})")
+        return
     if not manifest.get("detail_url"):
         print("    --    no detail page captured")
         return

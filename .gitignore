@@ -11,6 +11,9 @@ data/
 tests/fixtures/*
 !tests/fixtures/chinavasion/
 !tests/fixtures/geekbuying/
+!tests/fixtures/liuhuamall/
+!tests/fixtures/madeinchina/
+!tests/fixtures/buckydrop/
 _shots/
 
 # local editor/agent tooling

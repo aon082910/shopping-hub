@@ -200,6 +200,10 @@ sites:
     enabled: true
     delay_seconds: 2.5
     concurrency: 2
+    # Its own search only matches titles it actually stocks: "usb hub" returns
+    # nothing today while "mini pc" returns a page, so the daily check uses the
+    # keyword that exists rather than reporting a false zero.
+    selftest_keyword: mini pc
 
   banggood:
     enabled: true

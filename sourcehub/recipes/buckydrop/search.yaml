@@ -1,0 +1,34 @@
+# BuckyDrop (1688 forwarding agent). Its search endpoint refuses a cold plain HTTP
+# client but answers from inside a browser tab that has merely visited the sourcing
+# page once (an httpOnly cookie, no account), so the call is made `via: browser`
+# with that page as the referer. Results already carry the resolved detail.1688.com
+# link. Ported 2026-12-27 from the legacy adapter.
+site: buckydrop
+phase: search
+version: 1
+verified: "2026-12-27"
+base_url: https://www.buckydrop.com
+url_pattern: '^https?://'
+method: POST
+via: browser
+referer: https://www.buckydrop.com/en/sourcing
+search_template: https://www.buckydrop.com/api/buckydrop/portal/product/page-search-new
+headers:
+  Content-Type: application/json;charset=utf-8
+  Lang: en
+body: '{"current": {page}, "size": 20, "item": {"platform": "ALIBABA", "keyword": "{kw}", "activityTags": [], "sort": {}, "filter": []}}'
+required: [url, title, site_product_id]
+validators:
+  min_records: 3
+  min_priced_ratio: 0.5
+tiers:
+  - kind: json
+    records_path: data.records
+    fields:
+      site_product_id: [{json: "spuCode"}]
+      url: [{json: "thirdGoodUrl"}]
+      title: [{json: "spuName"}]
+      price: [{json: "costPrice"}]
+      moq: [{json: "minOrderQuantity"}]
+      orders: [{json: "salesVolume"}]
+      image: [{json: "mainPic"}]

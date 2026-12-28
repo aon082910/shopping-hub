@@ -1,0 +1,28 @@
+# LiuHuaMall search. The site's own endpoint is anonymous and already returns USD
+# price, MOQ, shop name and photo, so there is nothing to parse out of HTML.
+# Ported 2026-12-27 from the legacy adapter and checked live the same day.
+site: liuhuamall
+phase: search
+version: 1
+verified: "2026-12-27"
+base_url: https://www.liuhuamall.com
+url_pattern: '/goods/'
+search_template: "https://www.liuhuamall.com/api/search/buyer/goods?pageNum={page}&pageSize=30&sort=def_desc&keyword={kw}&filter=%7B%22keyword%22%3A%22{kw}%22%2C%22sort%22%3A%7B%22name%22%3A%22def%22%2C%22order%22%3A%22desc%22%7D%2C%22categoryId%22%3A%22%22%2C%22price%22%3A%7B%22ge%22%3A0%2C%22le%22%3A200%7D%2C%22goodsCustomTypeList%22%3A%5B0%2C0%5D%2C%22moq%22%3A%7B%22lt%22%3A0%7D%7D"
+headers:
+  Accept: application/json
+required: [url, title, site_product_id]
+validators:
+  min_records: 3
+  min_priced_ratio: 0.5
+tiers:
+  - kind: json
+    records_path: info.list
+    fields:
+      site_product_id: [{json: "goodsId"}]
+      url:
+        - template: {from: site_product_id, format: "https://www.liuhuamall.com/goods/{value}"}
+      title: [{json: "goodsName"}]
+      price: [{json: "price"}]
+      moq: [{json: "moq"}]
+      seller: [{json: "shopName"}]
+      image: [{json: "original"}]

@@ -1,0 +1,37 @@
+# Made-in-China product page. It publishes a full schema.org Product node (sku,
+# mpn, offer price, images, an additionalProperty spec list), so that is the source;
+# the visible price block is the fallback when the node is missing. FOB pricing, so
+# the standard FOB note is kept rather than invented per page.
+site: madeinchina
+phase: detail
+version: 1
+verified: "2026-12-27"
+base_url: https://www.made-in-china.com
+url_pattern: '/product/[A-Za-z0-9]+/'
+required: [title]
+validators:
+  min_records: 1
+  min_priced_ratio: 0.0
+tiers:
+  - kind: jsonld
+    fields:
+      title: [{json: name}]
+      price: [{json: "offers.price"}]
+      description: [{json: description}]
+      mpn: [{json: mpn}]
+      brand: [{json: "brand.name"}]
+  - kind: selectors
+    containers: ["h1", ".sr-proMainInfo-baseInfo"]
+    fields:
+      title: [{css: h1}]
+      price:
+        - css: ".sa-only-property-price"
+        - css: ".sr-proMainInfo-baseInfo-propertyPrice"
+      description: [{css: ".sr-proDetail-content"}, {css: "[class*='product-detail']"}]
+specs:
+  # The product's own attribute table is a <dl> of dt/dd pairs; the ul.property-list
+  # used on listing cards also exists here and would add every related item's specs.
+  container: ["dl.product-attrs-list"]
+  key: [{css: "dt"}]
+  value: [{css: "dd"}]
+  pairs: true
