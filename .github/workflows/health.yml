@@ -31,6 +31,9 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
+      # As in the Dockerfile: Scrapling's own Chromium for the `via: stealth` recipes
+      # (eBay, Best Buy, Octopart), then the build that the Playwright package expects.
+      - run: scrapling install
       - run: python -m playwright install --with-deps chromium
 
       - id: check
