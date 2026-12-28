@@ -90,6 +90,9 @@ def _run_tier(tier: Tier, recipe: Recipe, html: str, tree,
         if missing:
             out.dropped += 1
             continue
+        if _excluded(record, recipe):
+            out.dropped += 1
+            continue
         if any(r.get("site_product_id") == record.get("site_product_id")
                for r in out.records):
             continue
@@ -192,6 +195,12 @@ def _sitemap_urls(tier: Tier, recipe: Recipe, text: str, keyword: str) -> list[s
     return urls
 
 
+def _excluded(record: dict, recipe: Recipe) -> bool:
+    """A promo slot, not a product (see Recipe.exclude)."""
+    title = str(record.get("title") or "").strip().lower()
+    return bool(title) and any(p.strip().lower() in title for p in recipe.exclude)
+
+
 def _walk(node: Any, path: str) -> list[Any]:
     """Records at a dotted path; a list there means every entry is a record."""
     if not path:
@@ -278,14 +287,23 @@ def _from_json(rule: Rule, raw: dict) -> str:
     node: Any = raw
     for part in rule.a.split("."):
         if isinstance(node, list):
+            # A numeric segment indexes the list (image.0.url); anything else
+            # means "the first element" (a single-valued field shipped as a list).
+            if part.isdigit():
+                idx = int(part)
+                node = node[idx] if idx < len(node) else None
+                continue
             node = node[0] if node else None
         if isinstance(node, dict):
             node = node.get(part)
         else:
             return ""
     if isinstance(node, (dict, list)):
+        # A schema.org value that is an object: take the field that names it
+        # (ImageObject.url, Brand.name, a Thing's @id).
         node = (node[0] if isinstance(node, list) and node else
-                (node.get("name") or node.get("@id")) if isinstance(node, dict) else None)
+                (node.get("name") or node.get("url") or node.get("@id"))
+                if isinstance(node, dict) else None)
     value = clean(str(node)) if node is not None else ""
     return value if len(value) < 2000 else ""
 
@@ -301,10 +319,16 @@ def _ladder(rule: Rule, raw: Any) -> str:
     node = raw
     for part in rule.a.split("."):
         if isinstance(node, list):
-            node = node[0] if node else None
+            # A numeric segment indexes the list (image.0.url); anything else
+            # means "the first element" (a single-valued field shipped as a list).
+            if part.isdigit():
+                idx = int(part)
+                node = node[idx] if idx < len(node) else None
+            else:
+                node = node[0] if node else None
         if isinstance(node, dict):
             node = node.get(part)
-        else:
+        elif not isinstance(node, list):
             return ""
     if not isinstance(node, list):
         return ""
