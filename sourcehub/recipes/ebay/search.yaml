@@ -7,10 +7,12 @@
 # uses the official Browse API instead and this recipe is not used.
 site: ebay
 phase: search
-version: 1
+version: 2
 verified: "2026-12-28"
 base_url: https://www.ebay.co.uk
 url_pattern: '/itm/\d+'
+# eBay pads its grid with a "Shop on eBay" promo card (item id 123456, $20) that is not a product.
+exclude: ['shop on ebay']
 search_template: "https://www.ebay.co.uk/sch/i.html?_nkw={kw}&_pgn={page}&_ipg=60"
 via: stealth
 required: [url, title, site_product_id]

@@ -270,12 +270,22 @@ class RecipeAdapter(SiteAdapter):
     # ------------------------------------------------------------- categories
 
     def category_seeds(self) -> list[tuple[str, str]]:
-        return self.legacy_cls.category_seeds(self)
+        if not self.legacy_cls.legacy_parser:
+            return []
+        # A real legacy instance, not `self`: a walker that reads its own class
+        # attributes (geekbuying's CATEGORY_LINK_RE) fails on a RecipeAdapter.
+        legacy = self.legacy_cls(self.config)
+        try:
+            return legacy.category_seeds()
+        finally:
+            legacy.close()
 
     def crawl_category(self, seed_url: str, max_pages: int | None = None) -> Iterator[RawOffer]:
         recipe = self._recipe("search")
         tier = next((t for t in recipe.tiers if t.kind == "sitemap"), None) if recipe else None
         if tier is None:
+            if not self.legacy_cls.legacy_parser:
+                return
             # Category walking stays on the legacy code: it is an API call of its
             # own on several sites (LCSC posts a catalog id), not the listing parse
             # this migration is about, and the legacy methods expect their own

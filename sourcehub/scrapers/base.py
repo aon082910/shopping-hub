@@ -128,6 +128,9 @@ class SiteAdapter(ABC):
     base_url: str = ""
     home_currency: str = "USD"
     needs_agent: bool = False
+    # False once a site is parsed only by its recipe: `extract: legacy` then
+    # has no old parser to fall back to, and the recipe still runs.
+    legacy_parser: bool = True
 
     # Used by `browser-login`'s interactive session. Domestic-China sites (and
     # forwarding agents) override these to zh-CN/Asia-Shanghai -- see

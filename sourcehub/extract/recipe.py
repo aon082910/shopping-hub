@@ -206,6 +206,9 @@ class Recipe:
     min_records: int = DEFAULT_MIN_RECORDS
     min_priced_ratio: float = DEFAULT_MIN_PRICED_RATIO
     url_pattern: str = ""
+    # A record whose title matches one of these (case-insensitive) is a promo slot,
+    # not a product (eBay pads its grid with a "Shop on eBay" card).
+    exclude: list[str] = field(default_factory=list)
     # Detail pages only: where a spec table is and how to read its two columns.
     spec_containers: list[str] = field(default_factory=list)
     spec_key: list[Rule] = field(default_factory=list)
@@ -249,6 +252,8 @@ class Recipe:
             out["headers"] = dict(self.headers)
         if self.url_pattern:
             out["url_pattern"] = self.url_pattern
+        if self.exclude:
+            out["exclude"] = list(self.exclude)
         if self.spec_containers:
             out["specs"] = {
                 "container": list(self.spec_containers),
@@ -324,6 +329,7 @@ def parse_recipe(data: Any, *, site: str = "", phase: str = "",
         min_priced_ratio=float(
             validators.get("min_priced_ratio", DEFAULT_MIN_PRICED_RATIO)),
         url_pattern=str(data.get("url_pattern") or ""),
+        exclude=[str(x) for x in (data.get("exclude") or []) if str(x).strip()],
         spec_containers=[str(c) for c in (specs.get("container") or [])],
         spec_key=spec_key,
         spec_value=spec_value,

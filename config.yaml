@@ -280,8 +280,9 @@ extract:
   # The housekeeping model, not the translation one: this runs once per broken
   # page, not once per string. Blank means LLM_MODEL.
   model: ""
-  # Per-site `heal: false` turns repair off for one site; `extract: legacy` in a
-  # site's own block pins it back to its hand-written adapter.
+  # Per-site `heal: false` turns repair off for one site. `extract: legacy` in a
+  # site's block pins it back to its hand-written adapter where one still exists
+  # (the API sites, the category walkers); recipe-only sites ignore it.
   heal: true
 
 matching:

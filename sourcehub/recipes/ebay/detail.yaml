@@ -1,0 +1,36 @@
+# eBay product page. It publishes a schema.org Product node (name, brand, mpn,
+# gtin13, image list, offers.price, aggregateRating), so the jsonld tier reads
+# that first; the visible title and the shipping row are the fallback. The card
+# already carried the title and price, so a detail record only needs a title.
+# Verified 2026-12-28 from the captured page (tests/fixtures/ebay/detail.html).
+site: ebay
+phase: detail
+version: 1
+verified: "2026-12-28"
+base_url: https://www.ebay.co.uk
+url_pattern: '/itm/\d+'
+required: [title]
+validators:
+  min_records: 1
+  min_priced_ratio: 0.0
+tiers:
+  - kind: jsonld
+    fields:
+      title: [{json: name}]
+      brand: [{json: "brand.name"}]
+      mpn: [{json: mpn}]
+      gtin: [{json: gtin13}]
+      price: [{json: "offers.price"}]
+      currency: [{json: "offers.priceCurrency"}]
+      condition: [{json: "offers.itemCondition"}]
+      images: [{json: "image.0.url"}, {json: image}]
+  - kind: selectors
+    containers: ["h1.x-item-title__mainTitle", "h1"]
+    fields:
+      title: [{css: "h1.x-item-title__mainTitle"}, {css: h1}]
+      price: [{css: ".x-price-primary"}]
+      condition: [{css: ".x-item-condition-text"}]
+specs:
+  container: [".ux-layout-section__row .ux-labels-values"]
+  key: [{css: ".ux-labels-values__labels"}]
+  value: [{css: ".ux-labels-values__values"}]

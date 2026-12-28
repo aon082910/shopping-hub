@@ -55,10 +55,12 @@ def uses_recipe(site_key: str, config: CrawlConfig) -> bool:
     `extract: legacy` in config.yaml pins a site back to its old adapter, which is
     the rollback for the whole migration and has to keep working per site.
     """
-    if str(config.site(site_key).get("extract") or "recipe").lower() == "legacy":
+    cls = _cls(site_key)
+    if (str(config.site(site_key).get("extract") or "recipe").lower() == "legacy"
+            and cls.legacy_parser):
         return False
     # A site whose official API is configured uses it while the keys are set.
-    if _cls(site_key).has_api_credentials():
+    if cls.has_api_credentials():
         return False
     # Imported here, not at module level: `sourcehub.scrapers` imports this module,
     # so a top-level import of anything that reaches back into `scrapers.base`

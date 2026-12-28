@@ -21,9 +21,9 @@ under a single `/config` mount you point at appdata.
 | Volumes | one, `/config` -> `/mnt/user/appdata/sourcehub` |
 | Database | SQLite, inside `/config` -- no second container needed |
 
-The image is large because six of the enabled adapters (eBay, Banggood, AliExpress
-detail pages, plus 1688, Taobao and Tmall) render their listings in JavaScript and
-need a real Chromium. It is built on Microsoft's official Playwright image rather than
+The image is large because several enabled sites render their listings in JavaScript
+or sit behind a bot check and need a real Chromium (plus Scrapling's stealth
+browser for eBay, Best Buy and Octopart when their API keys are unset). It is built on Microsoft's official Playwright image rather than
 `python:slim` -- Chromium pulls in around 90 system libraries, and hand-assembling
 those on a slim base is a brittle apt incantation that breaks on Debian point
 releases.
@@ -421,9 +421,10 @@ classification and change. Enable it in `duty.yaml` only if you have real number
 the goods you actually import -- a plausible-looking wrong duty rate is worse than
 none.
 
-Three adapters (LCSC, Tomtop, Global Sources) ship **disabled** with the reason
-recorded in `config.yaml`. Global Sources in particular was ingesting navigation links
-as products, which is worse than returning nothing.
+Two sites ship **disabled** with the reason recorded in `config.yaml`: Alibaba (its
+terms ban automated search) and GreetBuy (needs a login, and its 1688 data is
+already covered by BuckyDrop and the USFans provider). TomTop and GearBest are also
+off (TomTop is unreachable, GearBest is behind a Cloudflare challenge).
 
 And the tool will not make importing cheaper than it is. The eBay baseline exists
 precisely because buying domestically sometimes wins, and the break-even page will

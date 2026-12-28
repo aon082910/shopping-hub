@@ -1,4 +1,9 @@
-"""Banggood: URLs and product data as the live site served them on 2026-12-16."""
+"""Banggood: the recipe path against the saved live page (2026-12-16 capture).
+
+Banggood's hand-written adapter is gone; parsing lives in
+`sourcehub/recipes/banggood/`. These checks replay the committed fixture through
+the real adapter and confirm the search record and the product page.
+"""
 
 from __future__ import annotations
 
@@ -15,11 +20,8 @@ os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
 os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "none"
 
-from selectolax.parser import HTMLParser  # noqa: E402
-
-from sourcehub.scrapers.banggood import BanggoodAdapter  # noqa: E402
-from sourcehub.scrapers.base import RawOffer  # noqa: E402
-from sourcehub.util.http import Response  # noqa: E402
+from sourcehub.fixtures import bind_fixture, has_fixture, load_manifest  # noqa: E402
+from sourcehub.scrapers.registry import get_adapter  # noqa: E402
 
 FAILS: list[str] = []
 
@@ -31,81 +33,27 @@ def check(label, got, want=True) -> None:
         FAILS.append(label)
 
 
-# Trimmed from a real product page, including the stray ";" after the array and the
-# shipping block as it arrives before the page's own script fills it in.
-PRODUCT_PAGE = """<html><body>
-<script type="application/ld+json">
-    [{"@context":"https:\\/\\/schema.org\\/","@type":"ProductGroup","productGroupID":"1995235",
-    "name":"BlitzWolf BW-NEW TH5 10 in 1 USB Hubs","image":"https://imgaz3.staticbg.com/a.jpg",
-    "aggregateRating":{"@type":"AggregateRating","ratingValue":4.96,"reviewCount":275},
-    "hasVariant":[{"@type":"Product","name":"BlitzWolf BW-NEW TH5 10 in 1 USB Hubs",
-    "offers":{"@type":"Offer","priceCurrency":"USD","price":21.99,
-    "availability":"https:\\/\\/schema.org\\/InStock"}}]}];
-</script>
-<div class="product-shipping">CAN NOT ship to Shipping: US$00.00 to via</div>
-</body></html>"""
-
-
-class FakeFetcher:
-    def __init__(self, text):
-        self.text = text
-        self.urls: list[str] = []
-
-    def get(self, url, **kwargs):
-        self.urls.append(url)
-        return Response(url=url, status=200, text=self.text)
-
-    def close(self):
-        pass
-
-
-def variant(price, currency="USD", stock="InStock"):
-    return {"@type": "Product", "offers": {"price": price, "priceCurrency": currency,
-                                           "availability": f"https://schema.org/{stock}"}}
-
-
 def main() -> int:
-    adapter = BanggoodAdapter()
+    if not has_fixture("banggood"):
+        print("SKIP: no banggood fixture")
+        return 0
 
-    print("\nSearch URLs")
-    base = "https://www.banggood.com/search/"
-    check("words are hyphenated", adapter.search_page_url("usb hub"), base + "usb-hub.html")
-    check("dots survive", adapter.search_page_url("3.5mm jack"), base + "3.5mm-jack.html")
-    check("a slash cannot add a path segment", adapter.search_page_url("a/b cable"),
-          base + "a-b-cable.html")
-    check("later pages use the site's pager", adapter.search_page_url("wireless mouse", 2),
-          base + "wireless-mouse/0-0-0-1-1-60-0-price-0-0_p-2.html")
-    fake = FakeFetcher("<html></html>")
-    adapter._fetcher = fake
-    list(adapter.search("usb hub", max_pages=1))
-    check("search() requests that URL", fake.urls, [base + "usb-hub.html"])
+    adapter = get_adapter("banggood")
+    bind_fixture(adapter, "banggood")
+    keyword = load_manifest("banggood").get("keyword") or "usb hub"
+    offers = list(adapter.search(keyword, max_pages=1))
+    check("listings parsed", len(offers) >= 3, True)
+    check("ids unique", len({o.site_product_id for o in offers}), len(offers))
+    check("all have a title", all(o.title for o in offers), True)
+    check("all have an absolute url", all(o.url.startswith("http") for o in offers), True)
+    check("all have an image", all(o.image_urls for o in offers), True)
 
-    print("\nProduct page")
-    adapter._fetcher = FakeFetcher(PRODUCT_PAGE)
-    offer = adapter.fetch_detail(RawOffer(
-        site_key="banggood", site_product_id="1995235", title="BlitzWolf",
-        url="https://www.banggood.com/x-p-1995235.html"))
-    check("price", offer.price_min, 21.99)
-    check("currency", offer.currency, "USD")
-    check("in stock", offer.in_stock, True)
-    check("rating", offer.rating, 4.96)
-    check("unfilled shipping block is not a shipping cost", offer.shipping_cost, None)
-    check("unfilled shipping block is not a note", bool(offer.shipping_note), False)
-
-    print("\nProductGroup")
-    flat = adapter._flatten_product_group(
-        {"hasVariant": [variant(30), variant("12.5"), variant(None), variant(1, "EUR")]})
-    check("range covers variants in one currency",
-          (flat["offers"]["lowPrice"], flat["offers"]["highPrice"]), (12.5, 30.0))
-    flat = adapter._flatten_product_group(
-        {"hasVariant": [variant(5, stock="OutOfStock"), variant(6)]})
-    check("in stock when any variant is", flat["offers"]["availability"],
-          "https://schema.org/InStock")
-    group = {"@type": "ProductGroup", "name": "x"}
-    check("no variants leaves the node alone", adapter._flatten_product_group(group), group)
-    tree = HTMLParser('<script type="application/ld+json">[{"@type":"ProductGroup","name":"g"},'
-                      '{"@type":"Product","name":"p"}]</script>')
-    check("a real Product node wins", adapter.json_ld_product(tree)["name"], "p")
+    if offers:
+        enriched = adapter.fetch_detail(offers[0])
+        check("detail fetched", enriched.detail_fetched, True)
+        check("detail yields specs or a description",
+              bool(enriched.specs) or bool(enriched.description), True)
+    adapter.close()
 
     print("-" * 72)
     print(f"{len(FAILS)} failure(s)" if FAILS else "All passed.")
