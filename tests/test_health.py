@@ -61,7 +61,7 @@ def run() -> int:
     # Broken: used to work, recent runs find nothing.
     seed_runs("aliexpress", [50] * 15 + [0] * 5)
     # Degraded: yield collapsed but is not zero.
-    seed_runs("alibaba", [60] * 15 + [4] * 5)
+    seed_runs("madeinchina", [60] * 15 + [4] * 5)
     # Blocked: recent runs errored.
     with session_scope() as s:
         now = dt.datetime.now(dt.timezone.utc)
@@ -94,7 +94,7 @@ def run() -> int:
 
     check("healthy site is ok", status_of(rows, "dhgate"), "ok")
     check("zero-yield regression is broken", status_of(rows, "aliexpress"), "broken")
-    check("collapsed yield is degraded", status_of(rows, "alibaba"), "degraded")
+    check("collapsed yield is degraded", status_of(rows, "madeinchina"), "degraded")
     check("erroring site is blocked", status_of(rows, "banggood"), "blocked")
     check("thin history is new", status_of(rows, "chinavasion"), "new")
     # An untouched site must not be reported as broken -- never-worked and
@@ -107,7 +107,7 @@ def run() -> int:
     print("details explain themselves")
     broken = next(r for r in rows if r.site_key == "aliexpress")
     check("broken cites the baseline", "used to average" in broken.detail, True)
-    degraded = next(r for r in rows if r.site_key == "alibaba")
+    degraded = next(r for r in rows if r.site_key == "madeinchina")
     check("degraded cites the ratio", "baseline" in degraded.detail, True)
 
     print()
@@ -116,7 +116,7 @@ def run() -> int:
         summary = health_summary(s)
     attention = {r.site_key for r in summary["attention"]}
     check("flags exactly the three problems",
-          attention, {"aliexpress", "alibaba", "banggood"})
+          attention, {"aliexpress", "madeinchina", "banggood"})
     check("idle sites are not flagged", "taobao" in attention, False)
     check("healthy sites are not flagged", "dhgate" in attention, False)
     check("disabled sites are not flagged even with error history",

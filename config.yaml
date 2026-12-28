@@ -46,7 +46,14 @@ sites:
     ships_from_us_warehouse: true
 
   alibaba:
-    enabled: true
+    # Disabled 2026-12-28, policy rather than a wall: Alibaba.com changed its terms
+    # in October 2026 to forbid outside AI agents and automated programs from
+    # search, browse and login without written permission, and to forbid getting
+    # around its CAPTCHAs. The adapter still reports the shell/challenge honestly,
+    # but this project must not automate around the wall, so the site stays off
+    # until its posture or Joseph's permission changes. Re-run
+    # `selftest --site alibaba` occasionally to see whether that happened.
+    enabled: false
     delay_seconds: 3.0
     concurrency: 2
 
@@ -217,27 +224,28 @@ sites:
     concurrency: 2
 
   temu:
-    # Re-enabled 2026-09-07 -- built against a real HAR capture from a logged
-    # in session (see scrapers/temu.py's docstring): search() reads the first
-    # page of results straight out of window.rawData, no separate API call.
-    # Needs a real logged-in session either way (an anonymous one hits a
-    # mandatory sign-in wall within seconds) -- re-run
-    # `python -m sourcehub.cli browser-login --site temu` if this starts
+    # Since 2026-12-28 search runs through a hosted no-login Apify Actor when
+    # APIFY_TOKEN is set (public pages, logged out, residential address, the vendor
+    # updates the parser when Temu changes). Without it the old logged-in browser
+    # session is still used -- re-run `browser-login --site temu` if that starts
     # returning nothing (the saved session likely expired).
     #
-    # NOT yet implemented: pagination past the first ~40 results per
-    # keyword, and fetch_detail() (no product-page capture yet).
+    # NOT yet implemented either way: pagination past the first page of results
+    # per keyword, and fetch_detail().
     enabled: true
     render: browser
     delay_seconds: 3.0
     concurrency: 1
 
   greetbuy:
-    # Returns nothing since 2026-12-16 at the latest: the search API that was
-    # anonymous on 2026-09-07 now answers "needLogin" for every keyword --
-    # see scrapers/greetbuy.py. 1688-only for now (no confirmed way to
-    # switch its own "Taobao" search tab to a different channel).
-    enabled: true
+    # Disabled 2026-12-28: its search API now answers `needLogin` for anonymous
+    # callers (confirmed from inside a real browser too), and the only thing it
+    # serves -- 1688 listings with real 1688 URLs -- is already covered without a
+    # login by buckydrop and the USFans 1688 provider. Bypassing a small forwarding
+    # agent's own login wall is not something this project should automate, so the
+    # site is off rather than logged in or routed around. Re-check with
+    # `selftest --site greetbuy` if it ever reopens anonymous search.
+    enabled: false
     delay_seconds: 3.0
     concurrency: 2
 

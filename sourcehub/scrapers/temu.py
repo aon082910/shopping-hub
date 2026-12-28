@@ -40,10 +40,22 @@ import logging
 from typing import Any, Iterator, Optional
 from urllib.parse import quote_plus
 
+from ..config import get_settings
 from ..util.text import clean
 from .base import RawOffer, SiteAdapter
 
 log = logging.getLogger(__name__)
+
+
+def _num(value) -> Optional[float]:
+    """A number out of an Apify field: int for whole values, float otherwise."""
+    if value is None:
+        return None
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return None
+    return int(f) if f.is_integer() else f
 
 
 def _extract_raw_data(html: str) -> Optional[dict]:
@@ -97,8 +109,96 @@ class TemuAdapter(SiteAdapter):
     needs_agent = False
 
     SEARCH = "https://www.temu.com/search_result.html?search_key={kw}&search_method=user"
+    # Hosted, no-login route: a maintained Apify Actor reads Temu's public pages
+    # from a residential address and returns structured JSON. Preferred when
+    # APIFY_TOKEN is set: no account, no browser, no per-session sign-in, and the
+    # vendor updates the parser when Temu changes its markup.
+    APIFY_URL = "https://api.apify.com/v2/acts/hyperbach~temu-scraper/run-sync-get-dataset-items"
 
     def search(self, keyword: str, max_pages: int | None = None) -> Iterator[RawOffer]:
+        if get_settings().apify_token:
+            yield from self._search_apify(keyword, max_pages or self.max_pages)
+            return
+        yield from self._search_browser(keyword, max_pages)
+
+    def _search_apify(self, keyword: str, pages: int) -> Iterator[RawOffer]:
+        """One hosted run returns the whole result list; there is no page param.
+
+        A search usually lists 140-300 products before Temu asks a logged-out
+        visitor to sign in, so the per-input cap is ``pages * 40`` (one screen of
+        results per configured page) and the run does the paging itself.
+        """
+        token = get_settings().apify_token
+        try:
+            rows = self.fetcher.post(
+                self.APIFY_URL + "?token=" + token,
+                json_body={
+                    "searchTerms": [keyword],
+                    "storefront": "US",
+                    "maxItemsPerInput": pages * 40,
+                    "includeDetails": False,
+                },
+                headers={"Content-Type": "application/json"},
+            ).json()
+        except Exception as e:
+            log.warning("[temu] Apify run failed for %r: %s", keyword, e)
+            return
+
+        if not isinstance(rows, list):
+            log.warning("[temu] Apify returned a non-list response: %r",
+                        str(rows)[:120])
+            return
+        for row in rows:
+            if not isinstance(row, dict) or row.get("record_type") != "product":
+                continue
+            if row.get("status") != "ok":
+                log.info("[temu] Apify row not ok (%s) for %r: %s",
+                         row.get("status"), keyword, str(row.get("note"))[:120])
+                continue
+            offer = self._apify_offer(row)
+            if offer:
+                yield offer
+
+    def _apify_offer(self, row: dict) -> Optional[RawOffer]:
+        goods_id = row.get("id")
+        title = clean(str(row.get("title") or ""))
+        url = str(row.get("url") or "")
+        if not goods_id or not title or not url:
+            return None
+
+        price = row.get("price")
+        price_min = float(price) if isinstance(price, (int, float)) else None
+        currency = str(row.get("currency") or "USD")
+
+        offer = RawOffer(
+            site_key=self.key,
+            site_product_id=str(goods_id),
+            url=url.split("?")[0],
+            title=title[:512],
+            currency=currency,
+            price_min=price_min,
+            moq=1,
+            moq_unit="piece",
+            seller_name=clean(str(row.get("store_name") or "")) or "Temu",
+            rating=_num(row.get("rating")),
+            review_count=_num(row.get("reviews_count")),
+            orders_count=_num(row.get("sold_count")),
+            raw={"source": "apify", "goods_id": goods_id,
+                 "storefront": row.get("storefront")},
+        )
+        offer.brand = clean(str(row.get("brand") or "")) or None
+        image = str(row.get("image_url") or "")
+        if image:
+            offer.image_urls.append(image)
+        for img in row.get("images") or []:
+            if isinstance(img, str) and img and img not in offer.image_urls:
+                offer.image_urls.append(img)
+        for spec in row.get("specs") or []:
+            if isinstance(spec, dict):
+                offer.add_spec(str(spec.get("name") or ""), str(spec.get("value") or ""))
+        return offer
+
+    def _search_browser(self, keyword: str, max_pages: int | None = None) -> Iterator[RawOffer]:
         # Pagination beyond the first embedded page isn't implemented yet
         # (see module docstring) -- one page is still a real, working result
         # set, not nothing.
