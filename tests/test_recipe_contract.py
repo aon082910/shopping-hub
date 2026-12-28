@@ -29,7 +29,7 @@ F = Failures()
 # Sites still on their legacy adapter. Delete a name here when its recipe lands.
 NOT_MIGRATED = {
     "aliexpress", "alibaba", "1688", "taobao", "tmall",
-    "globalsources", "bestbuy", "ebay", "octopart", "temu", "greetbuy",
+    "bestbuy", "ebay", "octopart", "temu", "greetbuy",
 }
 
 

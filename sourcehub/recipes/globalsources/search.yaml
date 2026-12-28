@@ -1,0 +1,45 @@
+# Global Sources search. Vue SPA (scoped data-v-* attributes), cards in
+# li.card-box. A large share of listings are "price on request": the price node is
+# empty there, the offer keeps a null price and stays out of best-price rollups,
+# which is why the priced gate is low. The old broad fallback li[class*='item']
+# matched the site's navigation and ingested "Magazines" as a product, so the
+# URL shape -<digits>p.htm is the hard filter. Ported 2026-12-28.
+site: globalsources
+phase: search
+version: 1
+verified: "2026-12-28"
+base_url: https://www.globalsources.com
+url_pattern: '-\d{6,}p\.htm'
+search_template: "https://www.globalsources.com/searchList/products?keyWord={kw}&pageNum={page}"
+required: [url, title, site_product_id]
+validators:
+  min_records: 3
+  # Most listings quote on request; a price on this site is the exception.
+  min_priced_ratio: 0.2
+tiers:
+  - kind: selectors
+    containers: ["li.card-box", "[class*='product-item']", ".prod-item", "div[data-product-id]"]
+    fields:
+      url:
+        - attr: {selector: "a[href*='p.htm']", name: href}
+      title:
+        - css: ".product-name"
+        - attr: {selector: "a[href*='p.htm']", name: title}
+        - css: h2
+      site_product_id:
+        - attr: {selector: "li", name: "data-product-id"}
+        - regex: {from: url, pattern: '-(\d{7,})p\.htm'}
+      price:
+        - css: "span.price"
+        - css: ".price-box [class*='price']"
+      moq:
+        - css: ".price-info .txt"
+        - css: "[class*='moq'], [class*='min-order']"
+      seller:
+        - css: ".o2o-name .link-el"
+        - css: "[class*='supplier'], [class*='company']"
+      verified:
+        - attr: {selector: "img[alt*='Verified']", name: alt}
+      image:
+        - attr: {selector: "img[data-src]", name: "data-src"}
+        - attr: {selector: "img", name: src}

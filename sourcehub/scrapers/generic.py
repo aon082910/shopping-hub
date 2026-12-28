@@ -135,6 +135,19 @@ class RecipeAdapter(SiteAdapter):
                     yield offer
 
     @staticmethod
+    def _moq(record: dict) -> int:
+        """The MOQ out of whatever text carries it ("Min. order: 1000 Pieces")."""
+        from ..util.money import parse_moq
+
+        value = record.get("moq")
+        if value in (None, ""):
+            return 1
+        try:
+            return max(1, int(float(str(value))))
+        except (TypeError, ValueError):
+            return parse_moq(str(value))[0]
+
+    @staticmethod
     def _int(value, default: int) -> int:
         try:
             return max(1, int(float(str(value).replace(",", ""))))
@@ -174,7 +187,7 @@ class RecipeAdapter(SiteAdapter):
             currency=ccy or self.home_currency,
             price_min=pmin,
             price_max=pmax,
-            moq=self._int(record.get("moq"), 1),
+            moq=self._moq(record),
             seller_name=clean(str(record.get("seller") or "")) or self.name,
             orders_count=self._int(record.get("orders"), 0) or None,
             shipping_from=clean(str(record.get("ships_from") or "")) or None,

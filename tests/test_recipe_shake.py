@@ -32,11 +32,30 @@ F = Failures()
 KEEP_RATIO = 0.9   # a structural change may cost a tenth of the page, not more
 
 
+def find_token(container: str) -> str:
+    """The text an anchor hangs on, without its element prefix.
+
+    `li.card-box`, `.card-box` and `li[data-product-id]` mean the class card-box
+    and the attribute data-product-id; keeping the element prefix would make a
+    find() look for text that never appears in the page.
+    """
+    attr = re.search(r"\[([A-Za-z-]+)", container)
+    if attr:
+        return attr.group(1)
+    return re.sub(r"^[A-Za-z][A-Za-z0-9]*", "", container).lstrip(".# ").strip()
+
+
 def wrap_cards(html: str, container: str) -> str:
     """Put every card inside two extra divs, as a redesign often does."""
-    tag = r"<li class=\"%s\">(.*?)</li>" % re.escape(container.lstrip("."))
-    return re.sub(tag, r'<div class="wrap"><div class="inner"><li class="%s">\1</li>'
-                        r"</div></div>" % container.lstrip("."), html, flags=re.S)
+    token = find_token(container)
+    if not token:
+        return html
+    tag = re.match(r"[A-Za-z][A-Za-z0-9]*", container)
+    tag = tag.group(0) if tag else "li"
+    pattern = rf"<{tag}([^>]*{re.escape(token)}[^>]*)>(.*?)</{tag}>"
+    return re.sub(pattern,
+                  rf'<div class="wrap"><div class="inner"><{tag}\1>\2</{tag}>'
+                  rf"</div></div>", html, flags=re.S)
 
 
 def has_structural_anchor(selectors: list[str]) -> bool:
@@ -81,7 +100,16 @@ def mutate(kind: str, html: str, container: str) -> str:
     if kind == "doubled":
         return html + html
     if kind == "truncated":
-        return html[: int(len(html) * 0.6)]
+        # Cut after the third card, not at a raw percentage: a page whose head is
+        # nine tenths boilerplate loses every card at 60%, and the point of this
+        # shake is "a partial page yields its cards or nothing", not "60% is magic".
+        mark = find_token(container)
+        cut = -1
+        for _ in range(3):
+            cut = html.find(mark, cut + 1)
+            if cut == -1:
+                return html[: int(len(html) * 0.6)]
+        return html[: cut + 4000]
     return html
 
 
@@ -106,10 +134,22 @@ def run_site(site: str) -> None:
     base = len(real.records)
     print(f"    {base} records unshaken")
 
+    # The container that actually matches this page, not merely the first listed:
+    # a fallback further down the chain can be the one in live use, and shaking a
+    # selector that matches nothing proves nothing either way.
+    from selectolax.parser import HTMLParser
+
+    tree = HTMLParser(html)
     container = ""
     for tier in recipe.tiers:
-        if tier.kind == "selectors" and tier.containers:
-            container = tier.containers[0]
+        if tier.kind != "selectors":
+            continue
+        for candidate in tier.containers:
+            if tree.css(candidate):
+                container = candidate
+                break
+        if container:
+            break
     if not container:
         print("    --    no selector container in search; shaking the detail page")
         shake_detail(site, real)
@@ -147,9 +187,16 @@ def shake_detail(site: str, _search: object) -> None:
     if not base:
         F.check(False, f"{site}: the unshaken detail fixture already fails")
         return
-    for kind in ("wrapped", "comments", "whitespace", "truncated"):
+    for kind in ("wrapped", "comments", "whitespace"):
         got = extract(recipe, mutate(kind, html, container))
         F.check(bool(got.records), f"{site} detail: survives {kind}")
+    # A detail page cut short can legitimately have lost the block its data lives
+    # in (DHgate's schema.org node sits near the end); surviving that means no
+    # records rather than half-formed ones.
+    got = extract(recipe, mutate("truncated", html, container))
+    F.check(bool(got.records) or not got.ok,
+            f"{site} detail: truncation yields records or nothing, got "
+            f"{len(got.records)}")
     selectors = [s for t in recipe.tiers if t.kind == "selectors" for s in t.containers]
     if has_structural_anchor(selectors):
         print("    --    a bare element anchor survives renames by design")
