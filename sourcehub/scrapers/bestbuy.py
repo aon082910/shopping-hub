@@ -59,6 +59,10 @@ class BestBuyAdapter(SiteAdapter):
 
     SEARCH_URL = "https://api.bestbuy.com/v1/products"
 
+    @classmethod
+    def has_api_credentials(cls) -> bool:
+        return bool(get_settings().bestbuy_api_key)
+
     def search(self, keyword: str, max_pages: int | None = None) -> Iterator[RawOffer]:
         api_key = get_settings().bestbuy_api_key
         if not api_key:

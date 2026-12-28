@@ -206,16 +206,36 @@ class RecipeAdapter(SiteAdapter):
         from urllib.parse import quote_plus
 
         url = self._search_url(recipe, keyword, page)
+        if self._fixture_bound():
+            # Offline replay: the saved page is what the network would have given,
+            # whichever transport (stealth browser, endpoint) the recipe names.
+            return self._fetcher._body(url)
         body_text = (recipe.body.replace("{kw}", keyword)
                      .replace("{kw_q}", quote_plus(keyword))
                      .replace("{page}", str(page)) if recipe.body else "")
         if recipe.via == "browser":
+            # The XHR from inside the page (buckydrop's cookie needs it). A plain
+            # GET with no JSON body is just a page, which the browser renders too.
+            if recipe.method == "GET" and not body_text:
+                return self.browser.get_html(url)
             payload = self.browser.fetch_json(
                 url, referer=recipe.referer or None, headers=recipe.headers or None,
                 method=recipe.method,
                 body=json.loads(body_text) if body_text else None,
             )
             return payload if isinstance(payload, str) else json.dumps(payload)
+        if recipe.via in ("scrapling", "stealth"):
+            # Optional free fetchers (sourcehub/util/scrapling_fetch.py): a browser
+            # TLS fingerprint for `scrapling`, a patched stealth Chromium for
+            # `stealth`. Used where plain HTTP is refused or the page is JS-only.
+            # A test that swaps fetch_html on the instance (offline triage) gets
+            # its own page back instead of a live stealth fetch.
+            if "fetch_html" in self.__dict__:
+                return self.fetch_html(url)
+            from ..util.scrapling_fetch import fetch_html
+
+            return fetch_html(url, stealth=recipe.via == "stealth",
+                              timeout=int(self.site_cfg.get("request_timeout", 45)))
         if recipe.method != "GET" or recipe.via == "http":
             response = self.fetcher.post(
                 url,
@@ -336,7 +356,7 @@ class RecipeAdapter(SiteAdapter):
         if recipe is None:
             return offer
         try:
-            body = self.fetch_html(offer.url, phase="detail")
+            body = self._fetch_detail(recipe, offer.url)
         except Exception as e:
             log.debug("[%s] detail failed for %s: %s", self.key, offer.site_product_id, e)
             return offer
@@ -362,6 +382,27 @@ class RecipeAdapter(SiteAdapter):
         self._apply_specs(offer, recipe, body)
         offer.detail_fetched = True
         return offer
+
+    def _fixture_bound(self) -> bool:
+        from ..fixtures import FixtureFetcher
+
+        return isinstance(self._fetcher, FixtureFetcher)
+
+    def _fetch_detail(self, recipe: Recipe, url: str) -> str:
+        """Detail page by whichever route the recipe names (see _fetch_listing)."""
+        if self._fixture_bound():
+            return self._fetcher._body(url)
+        if recipe.via in ("scrapling", "stealth") and "fetch_html" not in self.__dict__:
+            from ..util.scrapling_fetch import fetch_html
+
+            return fetch_html(url, stealth=recipe.via == "stealth",
+                              timeout=int(self.site_cfg.get("request_timeout", 45)))
+        return self.fetch_html(url, phase="detail")
+
+    def detail_via(self) -> str:
+        """For the capture path in fixtures.py: which fetcher a detail page needs."""
+        recipe = self._recipe("detail")
+        return recipe.via if recipe is not None else ""
 
     def _apply_detail(self, offer: RawOffer, record: dict) -> None:
         from ..util.money import parse_price as _parse

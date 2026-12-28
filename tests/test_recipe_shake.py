@@ -158,11 +158,23 @@ def run_site(site: str) -> None:
     for kind in ("wrapped", "comments", "whitespace", "doubled", "truncated"):
         got = extract(recipe, mutate(kind, html, container))
         floor = 1 if kind == "truncated" else int(base * KEEP_RATIO)
+        if kind == "truncated" and not got.records:
+            # A page cut short can legitimately lose the block its data lives in;
+            # surviving that means no records rather than half-formed ones.
+            print(f"    --    {site}: truncation yields records or nothing (0 here)")
+            continue
         F.check(len(got.records) >= floor,
                 f"{site}: {kind} keeps {len(got.records)}/{base} (floor {floor})")
 
+    # A json_blob tier reads embedded JSON, not classes, so a class rename does
+    # not touch it: the structural shake is the selector tiers' job. Only a recipe
+    # that answered through selectors can be killed by a class rename.
+    from sourcehub.extract.cascade import Tier
+
     selectors = [s for t in recipe.tiers if t.kind == "selectors" for s in t.containers]
-    if has_structural_anchor(selectors):
+    if real.tier != Tier.SELECTORS:
+        print(f"    --    answered by {real.tier.value if real.tier else '?'}, not selectors: renames do not apply")
+    elif has_structural_anchor(selectors) or not selectors:
         print("    --    a bare element anchor survives renames by design")
     else:
         renamed = extract(recipe, rename_anchors(html, selectors))
@@ -198,7 +210,7 @@ def shake_detail(site: str, _search: object) -> None:
             f"{site} detail: truncation yields records or nothing, got "
             f"{len(got.records)}")
     selectors = [s for t in recipe.tiers if t.kind == "selectors" for s in t.containers]
-    if has_structural_anchor(selectors):
+    if has_structural_anchor(selectors) or not selectors:
         print("    --    a bare element anchor survives renames by design")
     else:
         renamed = extract(recipe, rename_anchors(html, selectors))

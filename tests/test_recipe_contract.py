@@ -32,8 +32,7 @@ F = Failures()
 # run the provider path, temu uses a hosted no-login scraper (or a saved session).
 # alibaba and greetbuy are disabled in config.yaml and so do not appear here.
 NOT_MIGRATED = {
-    "aliexpress", "1688", "taobao", "tmall",
-    "bestbuy", "ebay", "octopart", "temu",
+    "aliexpress", "1688", "taobao", "tmall", "temu",
 }
 
 
@@ -57,7 +56,8 @@ def main() -> int:
             print(f"    --    {site}: no fixture, behaviour not checked")
             continue
         html = load_html(site, "search.html") or ""
-        floor = max(3, int(int(load_manifest(site).get("offers_parsed") or 0) * 0.9))
+        recorded = int(load_manifest(site).get("offers_parsed") or 0)
+        floor = max(3, int(recorded * 0.9)) if recorded else 3
         result = extract(recipe, html)
         F.check(result.ok, f"{site}: extracts ok")
         F.check(len(result.records) >= floor,

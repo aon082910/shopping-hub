@@ -72,6 +72,27 @@ When a page stops matching, the crawl asks the configured LLM gateway for new ru
 
 Repairs are rate-limited and reviewed only by their own result: an answer that finds too little, prices a listing at zero or produces the wrong URL shape is thrown away and the old recipe stays. The **Parse** column on the admin page shows each site's recipe version and tier.
 
+## Exporting for another app
+
+The catalog can be handed to another app or to an agent in a portable shape
+(`sourcehub/pipeline/portable.py` has the schema):
+
+    python -m sourcehub.cli export --format jsonl --out catalog.jsonl
+    python -m sourcehub.cli export --format json --site madeinchina --out mde.json
+    python -m sourcehub.cli export --format csv --q "usb hub" --out usb.csv
+
+Or run the MCP server (`python -m sourcehub.mcp_server`, stdio) and let Claude or
+another MCP client call `search_products`, `get_product`, `list_sites`,
+`export_products`, `export_schema` and `crawl_site` directly.
+
+## Fetch tiers
+
+Plain HTTP and Playwright cover most sites. A recipe can also name
+`via: scrapling` (a browser TLS fingerprint) or `via: stealth` (Scrapling's
+patched Chromium, for bot walls and client-rendered pages) in its YAML; those
+need the optional `scrapling[fetchers]` package and its browser, and the rest of
+the app runs without them.
+
 ## Read before crawling
 
 Taobao, Tmall and 1688 need a logged-in session, and most marketplaces rate-limit scrapers and may forbid it in their terms. The defaults are deliberately slow. Check each site's terms and crawl politely.

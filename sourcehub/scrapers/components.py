@@ -210,6 +210,11 @@ class OctopartAdapter(SiteAdapter):
     home_currency = "USD"
 
     TOKEN_URL = "https://identity.nexar.com/connect/token"
+
+    @classmethod
+    def has_api_credentials(cls) -> bool:
+        s = get_settings()
+        return bool(s.octopart_client_id and s.octopart_client_secret)
     GRAPHQL_URL = "https://api.nexar.com/graphql"
 
     QUERY = (

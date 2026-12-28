@@ -24,7 +24,11 @@ httpx[http2]>=0.27
 truststore>=0.9         # trust the OS cert store (antivirus HTTPS scanning)
 curl_cffi>=0.7          # TLS/JA3 impersonation - needed for AliExpress/DHgate/Banggood
 selectolax>=0.3.21,<0.4  # 0.4+ dropped the Modest backend this code uses
-playwright==1.62.0      # must match the base image tag in the Dockerfile
+playwright>=1.66,<1.67    # Scrapling's stealth fetcher pins patchright 1.64+; base image 1.66.1
+# Optional free fetchers (recipe `via: scrapling` / `via: stealth`): a browser TLS
+# fingerprint and a patched stealth Chromium. Not needed by the plain HTTP sites.
+scrapling[fetchers]>=0.5.4
+mcp>=2.4                # the optional MCP server (python -m sourcehub.mcp_server)
 
 # --- media / matching ---
 Pillow>=10.3

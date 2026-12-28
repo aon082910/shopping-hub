@@ -65,6 +65,18 @@ SITE_EXPECTATIONS: dict[str, dict] = {
         "why": "the search endpoint already returns tiers, stock, MPN and the photo; "
                "the product page is a Vue shell",
     },
+    "ebay": {
+        "no_detail": True,
+        "why": "the search cards carry title, price, condition and photo; the product page is not in the recipe yet",
+    },
+    "bestbuy": {
+        "no_detail": True,
+        "why": "the search page is a Next.js app; its own state carries title, price, brand and photo",
+    },
+    "octopart": {
+        "no_detail": True,
+        "why": "the search card carries MPN, manufacturer, median price and photo",
+    },
     "buckydrop": {
         "no_detail": True,
         "why": "the offer links to a 1688 single-page app; the search record already "

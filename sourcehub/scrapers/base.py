@@ -177,6 +177,16 @@ class SiteAdapter(ABC):
     def extra_headers(self) -> dict[str, str]:
         return {}
 
+    @classmethod
+    def has_api_credentials(cls) -> bool:
+        """Whether this site's official API is configured and should be preferred.
+
+        A site that has both a recipe and a keyed official API (eBay, Best Buy,
+        Octopart, AliExpress) uses the API while its keys are set: a documented
+        API does not rot the way markup does. Without keys the recipe runs.
+        """
+        return False
+
     # Several storefronts (Banggood prices, Chinavasion results, DHgate cards) render
     # their listings client-side: the HTML you get over plain HTTP contains the card
     # skeleton with empty price nodes, or no cards at all. `render: browser` in
