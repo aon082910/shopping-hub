@@ -113,6 +113,13 @@ def run() -> None:
                    baseline=baseline)
         F.check(not out.saved, f"{label}: refused ({out.reason})")
 
+    print("\nprose around the object")
+    prose = ("Let me look at the page. The cards are in .x9f2c and the price is "
+             "in .price.\\n\\n" + json.dumps(good_answer()) + "\\n\\nHope that helps.")
+    out = heal(parse_recipe(search_recipe()), broken, FakeLlm(prose), baseline=4,
+               force=True)
+    F.check(out.saved, f"an object inside prose is found and saved ({out.reason})")
+
     print("\nversion history")
     fresh()
     for _ in range(4):
