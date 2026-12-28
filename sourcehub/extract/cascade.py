@@ -209,6 +209,8 @@ def _apply(rule: Rule, raw: Any, record: dict, recipe: Recipe,
     if rule.op == "template":
         source = record.get(rule.a) or ""
         return rule.b.replace("{value}", str(source)) if source and rule.b else ""
+    if rule.op == "ladder":
+        return _ladder(rule, raw)
     if isinstance(raw, dict):
         return _from_json(rule, raw)
     if raw is None or not hasattr(raw, "css_first"):
@@ -244,6 +246,38 @@ def _from_json(rule: Rule, raw: dict) -> str:
                 (node.get("name") or node.get("@id")) if isinstance(node, dict) else None)
     value = clean(str(node)) if node is not None else ""
     return value if len(value) < 2000 else ""
+
+
+def _ladder(rule: Rule, raw: Any) -> str:
+    """A JSON price ladder as JSON text: [{qty, price, currency}, ...].
+
+    Wholesale sites ship quantity breaks as a list, and a record field can only be
+    a string; JSON keeps the structure so the adapter can rebuild the tiers.
+    """
+    if not isinstance(raw, dict) or not rule.a:
+        return ""
+    node = raw
+    for part in rule.a.split("."):
+        if isinstance(node, list):
+            node = node[0] if node else None
+        if isinstance(node, dict):
+            node = node.get(part)
+        else:
+            return ""
+    if not isinstance(node, list):
+        return ""
+    qty, price, currency = rule.b.split("|")
+    out = []
+    for step in node:
+        if not isinstance(step, dict):
+            continue
+        entry = {"qty": step.get(qty), "price": step.get(price)}
+        ccy = step.get(currency)
+        if ccy:
+            entry["currency"] = ccy
+        if entry["qty"] is not None and entry["price"] is not None:
+            out.append(entry)
+    return json.dumps(out) if out else ""
 
 
 def _slug(rule: Rule, record: dict) -> str:

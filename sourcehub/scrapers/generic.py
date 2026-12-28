@@ -185,6 +185,7 @@ class RecipeAdapter(SiteAdapter):
         image = clean(str(record.get("image") or ""))
         if image:
             offer.image_urls.append(self.abs_url(image) or image)
+        self._apply_common(offer, record)
         return offer
 
     def _fetch_listing(self, recipe: Recipe, keyword: str, page: int) -> str:
@@ -242,7 +243,15 @@ class RecipeAdapter(SiteAdapter):
         recipe = self._recipe("search")
         tier = next((t for t in recipe.tiers if t.kind == "sitemap"), None) if recipe else None
         if tier is None:
-            yield from self.legacy_cls.crawl_category(self, seed_url, max_pages)
+            # Category walking stays on the legacy code: it is an API call of its
+            # own on several sites (LCSC posts a catalog id), not the listing parse
+            # this migration is about, and the legacy methods expect their own
+            # instance attributes.
+            legacy = self.legacy_cls(self.config)
+            try:
+                yield from legacy.crawl_category(seed_url, max_pages)
+            finally:
+                legacy.close()
             return
         limit = (max_pages or 50) * 20
         result = extract(recipe, self._sitemap_text(tier), keyword="")
@@ -351,11 +360,20 @@ class RecipeAdapter(SiteAdapter):
             offer.price_min, offer.price_max, offer.currency = pmin, pmax, ccy or offer.currency
         if record.get("description") and not offer.description:
             offer.description = clean(record["description"])[:8000] or None
-        tiers = record.get("tiers")
-        if tiers:
+        gtin = normalize_gtin(clean(str(record.get("gtin") or "")))
+        offer.gtin = offer.gtin or gtin
+        for image in str(record.get("images") or record.get("image") or "").split(","):
+            image = clean(image)
+            if image and image not in offer.image_urls:
+                offer.image_urls.append(self.abs_url(image) or image)
+
+        self._apply_common(offer, record)
+        # A text ladder ("1-99 $2.30 / 100+ $2.10"), as opposed to the JSON one
+        # _apply_common reads. Detail pages usually print theirs.
+        if record.get("tiers") and not offer.tiers:
             from ..util.money import parse_tiers
 
-            for tier_row in parse_tiers(clean(str(tiers)), offer.currency or "USD"):
+            for tier_row in parse_tiers(clean(str(record["tiers"])), offer.currency or "USD"):
                 offer.tiers.append(RawTier(**tier_row))
             if offer.tiers:
                 offer.moq = min(t.min_qty for t in offer.tiers)
@@ -366,14 +384,48 @@ class RecipeAdapter(SiteAdapter):
             offer.lead_time_days = lead
         if record.get("fees_note"):
             offer.fees_note = clean(str(record["fees_note"]))[:512]
+
+    def _apply_common(self, offer: RawOffer, record: dict) -> None:
+        """Fields a search record and a detail record share.
+
+        Identifier fields are worth the most to the matcher, so they are filled from
+        whichever record carries them; a JSON price ladder rebuilds the tiers and
+        the price range from its own numbers.
+        """
         offer.brand = offer.brand or clean(str(record.get("brand") or "")) or None
         offer.mpn = offer.mpn or clean(str(record.get("mpn") or "")) or None
-        gtin = normalize_gtin(clean(str(record.get("gtin") or "")))
-        offer.gtin = offer.gtin or gtin
-        for image in str(record.get("images") or record.get("image") or "").split(","):
-            image = clean(image)
-            if image and image not in offer.image_urls:
-                offer.image_urls.append(self.abs_url(image) or image)
+        offer.model = offer.model or clean(str(record.get("model") or "")) or None
+        if not offer.category_path and record.get("category"):
+            offer.category_path = clean(str(record["category"]))[:255] or None
+        if record.get("stock") not in (None, ""):
+            try:
+                stock = int(float(str(record["stock"])))
+            except (TypeError, ValueError):
+                stock = None
+            if stock is not None:
+                offer.in_stock = stock > 0
+                offer.add_spec("Stock", str(stock))
+        tiers = record.get("tiers")
+        if isinstance(tiers, str) and tiers.startswith("["):
+            try:
+                steps = json.loads(tiers)
+            except ValueError:
+                steps = []
+            for step in steps:
+                try:
+                    offer.tiers.append(RawTier(
+                        max(1, int(float(str(step.get("qty")) or 1))), None,
+                        float(str(step.get("price"))),
+                        str(step.get("currency") or offer.currency or "USD")))
+                except (TypeError, ValueError):
+                    continue
+        if offer.tiers:
+            offer.tiers.sort(key=lambda t: t.min_qty)
+            for a, b in zip(offer.tiers, offer.tiers[1:]):
+                a.max_qty = b.min_qty - 1
+            offer.moq = max(offer.moq, offer.tiers[0].min_qty)
+            offer.price_min = min(t.price for t in offer.tiers)
+            offer.price_max = max(t.price for t in offer.tiers)
 
     def _apply_specs(self, offer: RawOffer, recipe: Recipe, body: str) -> None:
         from selectolax.parser import HTMLParser

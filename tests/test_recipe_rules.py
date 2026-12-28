@@ -136,6 +136,29 @@ def main() -> int:
     F.check(ld_result.tier == Tier.JSONLD, "the jsonld tier answers")
     F.check(ld_result.records[0]["title"] == "LD thing", "title from the ld node")
 
+    print("\nprice ladders")
+    ladder = parse_recipe(search_recipe(tiers=[
+        {"kind": "json_blob", "blob_names": ["__DATA__"], "records_path": "items",
+         "fields": {
+             "url": [{"json": "u"}],
+             "title": [{"json": "t"}],
+             "site_product_id": [{"json": "id"}],
+             "tiers": [{"ladder": {"path": "prices", "qty": "qty",
+                                   "price": "usd", "currency": "ccy"}}],
+         }},
+    ], base_url="https://example.test"))
+    ladder_page = ("<html><body><script>window.__DATA__ = " + json.dumps({
+        "items": [{"u": "/item/thing-4001.html", "t": "Ladder thing", "id": 4001,
+                   "prices": [{"qty": 1, "usd": 2.5, "ccy": "USD"},
+                              {"qty": 10, "usd": 2.1, "ccy": "USD"}]}]
+    }) + ";</script></body></html>")
+    ladder_result = extract(ladder, ladder_page)
+    F.check(ladder_result.ok, "the ladder page is extracted")
+    tiers = json.loads(ladder_result.records[0]["tiers"])
+    F.check(tiers == [{"qty": 1, "price": 2.5, "currency": "USD"},
+                      {"qty": 10, "price": 2.1, "currency": "USD"}],
+            f"the ladder is carried as JSON (got {tiers})")
+
     print("\nnothing found")
     empty = extract(good, "<html><body><p>no results</p></body></html>")
     F.check(not empty.ok, "a page with no cards is not ok")
