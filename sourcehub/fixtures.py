@@ -127,7 +127,7 @@ def capture(adapter: SiteAdapter, keyword: str, with_detail: bool = True) -> dic
 
     if with_detail and offers:
         try:
-            detail_html = _get_html(adapter, offers[0].url)
+            detail_html = _get_html(adapter, offers[0].url, detail=True)
             if detail_html and len(detail_html) > 500:
                 (target / DETAIL_HTML).write_text(detail_html, encoding="utf-8")
                 manifest["detail_url"] = offers[0].url
@@ -167,7 +167,8 @@ def _trim_sitemap(xml: str, keyword: str) -> str:
             f"{body}</urlset>")
 
 
-def _get_html(adapter: SiteAdapter, url: str, keyword: str = "") -> str:
+def _get_html(adapter: SiteAdapter, url: str, keyword: str = "",
+              detail: bool = False) -> str:
     """Fetch through whichever transport this adapter actually uses.
 
     Must match what ``search()`` does, or the fixture captures markup the adapter
@@ -181,6 +182,12 @@ def _get_html(adapter: SiteAdapter, url: str, keyword: str = "") -> str:
         recipe = adapter._recipe("search")
         if recipe is not None:
             return adapter._fetch_listing(recipe, keyword, 1)
+    if detail and hasattr(adapter, "detail_via") and adapter.detail_via() in ("scrapling", "stealth"):
+        # A detail recipe with its own fetch route: reuse _fetch_detail so the
+        # captured page is the one that route returns.
+        recipe = adapter._recipe("detail")
+        if recipe is not None:
+            return adapter._fetch_detail(recipe, url)
     drivers = getattr(adapter, "drivers", None)
     if drivers is not None and drivers[0] == "browser":
         return adapter.browser.get_html(

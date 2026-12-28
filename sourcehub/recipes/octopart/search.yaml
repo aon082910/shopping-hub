@@ -1,0 +1,39 @@
+# Octopart search results. Octopart sits behind a PerimeterX challenge that refuses
+# plain HTTP and a normal headless browser from this network; Scrapling's stealth
+# browser gets through (`via: stealth`). Each part is a [data-testid='prices-view-part']
+# card; the MPN is the header link text and the median price is the number after
+# the "$" in [data-testid='serp-part-header-median-price']. The card also carries
+# the manufacturer and a short description. Verified 2026-12-28. The legacy
+# adapter (Nexar GraphQL, OCTOPART_CLIENT_ID/SECRET) is unaffected.
+site: octopart
+phase: search
+version: 1
+verified: "2026-12-28"
+base_url: https://octopart.com
+url_pattern: '/part/'
+search_template: "https://octopart.com/search?q={kw}"
+via: stealth
+required: [url, title, site_product_id]
+validators:
+  min_records: 3
+  min_priced_ratio: 0.5
+tiers:
+  - kind: selectors
+    containers: ["[data-testid='prices-view-part']", "[data-testid='part-header']"]
+    fields:
+      url:
+        - attr: {selector: "[data-testid='serp-part-header-mpn-link']", name: href}
+      title:
+        - css: "[data-testid='serp-part-header-mpn']"
+      site_product_id:
+        - regex: {from: url, pattern: '/part/[^/]+/([^?]+)'}
+        - regex: {from: text, pattern: '([A-Z0-9][A-Z0-9./_-]{3,})'}
+      price:
+        - css: "[data-testid='serp-part-header-median-price']"
+        - regex: {from: text, pattern: '\$\s*([\d,.]+)'}
+      brand:
+        - css: "[data-testid='serp-part-header-manufacturer']"
+      description:
+        - css: ".text-sm.leading-4"
+      image:
+        - attr: {selector: "img", name: src}

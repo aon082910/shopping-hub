@@ -49,6 +49,11 @@ class EbayAdapter(SiteAdapter):
     OAUTH_URL = "https://api.ebay.com/identity/v1/oauth2/token"
     BROWSE_URL = "https://api.ebay.com/buy/browse/v1/item_summary/search"
 
+    @classmethod
+    def has_api_credentials(cls) -> bool:
+        s = get_settings()
+        return bool(s.ebay_client_id and s.ebay_client_secret)
+
     def __init__(self, config=None):
         super().__init__(config)
         self._token: Optional[str] = None

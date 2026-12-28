@@ -1,0 +1,43 @@
+# Best Buy search results. The page is a Next.js app: most cards render on the
+# client, so it needs a browser (`via: stealth`, Scrapling's patched Chromium).
+# The product data also ships in the page's own Apollo state, so the recipe reads
+# that first: each product object carries its skuId, name, price, url and image
+# (the `buyingOptions` key names the product object). Verified 2026-12-28. The
+# legacy API adapter (BESTBUY_API_KEY) is unaffected.
+site: bestbuy
+phase: search
+version: 3
+verified: "2026-12-28"
+base_url: https://www.bestbuy.com
+url_pattern: '/product/[^/]+/[A-Za-z0-9]+'
+search_template: "https://www.bestbuy.com/site/searchpage.jsp?st={kw}&cp={page}"
+via: stealth
+required: [url, title, site_product_id]
+validators:
+  min_records: 3
+  min_priced_ratio: 0.5
+tiers:
+  - kind: json_blob
+    blob_names: ["buyingOptions"]
+    records_path: ""
+    fields:
+      site_product_id: [{json: "skuId"}]
+      url: [{json: "url.pdp"}]
+      title: [{json: "name.short"}]
+      price: [{json: "price.customerPrice"}]
+      image: [{json: "primaryImage.piscesHref"}]
+      brand: [{json: "brand"}]
+  - kind: selectors
+    containers: ["li.product-list-item", "li[data-product-id]"]
+    fields:
+      url:
+        - attr: {selector: "a[href*='/product/']", name: href}
+      title:
+        - attr: {selector: "h3.product-title", name: title}
+        - css: "h3.product-title"
+      site_product_id:
+        - attr: {selector: "li", name: "data-product-id"}
+      price:
+        - css: "[data-testid='price-block-customer-price'] .sr-only"
+      image:
+        - attr: {selector: "img", name: src}

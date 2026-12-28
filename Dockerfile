@@ -6,7 +6,7 @@
 # libraries. Installing those onto a slim base by hand is a long, brittle apt incantation that breaks on
 # every Debian point release; this image is maintained by the Playwright team and
 # already matches the browser build the Python package expects.
-FROM mcr.microsoft.com/playwright/python:v1.62.0-noble
+FROM mcr.microsoft.com/playwright/python:v1.66.1-noble
 
 LABEL org.opencontainers.image.title="Shopping Hub" \
       org.opencontainers.image.description="Cross-marketplace product aggregation and price comparison" \
@@ -34,6 +34,9 @@ WORKDIR /app
 # Dependencies first so a source edit does not invalidate the pip layer.
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
+# Scrapling's patched stealth Chromium for the `via: stealth` recipes (eBay UK,
+# Best Buy, Octopart). The slim image skips it: those sites fall back to drift.
+RUN scrapling install || true
 COPY sourcehub/ ./sourcehub/
 COPY config.yaml providers.yaml duty.yaml freight.yaml ./
 COPY docker/entrypoint.sh /entrypoint.sh

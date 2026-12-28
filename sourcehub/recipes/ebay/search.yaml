@@ -1,0 +1,44 @@
+# eBay search results (eBay UK storefront: the US site refuses plain HTTP and even a
+# stealth browser from this network with a 403 error page; the UK site serves the
+# same cards). The card is li.s-card; the listing id sits on data-listingid and in
+# the /itm/<id> href. Price comes as "£8.99 to £11.99" text, which the money
+# parser turns into a range in GBP. Verified 2026-12-28 with Scrapling's stealth
+# browser (`via: stealth`). When EBAY_CLIENT_ID/SECRET are set the legacy adapter
+# uses the official Browse API instead and this recipe is not used.
+site: ebay
+phase: search
+version: 1
+verified: "2026-12-28"
+base_url: https://www.ebay.co.uk
+url_pattern: '/itm/\d+'
+search_template: "https://www.ebay.co.uk/sch/i.html?_nkw={kw}&_pgn={page}&_ipg=60"
+via: stealth
+required: [url, title, site_product_id]
+validators:
+  min_records: 3
+  min_priced_ratio: 0.5
+tiers:
+  - kind: selectors
+    containers: ["li.s-card", "li.su-card-container", "li.s-item"]
+    fields:
+      url:
+        - attr: {selector: "a.s-card__link[href*='/itm/']", name: href}
+        - attr: {selector: "a[href*='/itm/']", name: href}
+      title:
+        - css: ".s-card__title"
+        - css: ".s-item__title"
+      site_product_id:
+        - attr: {selector: "li", name: "data-listingid"}
+        - regex: {from: url, pattern: '/itm/(\d+)'}
+      price:
+        - css: ".s-card__price"
+        - css: ".s-item__price"
+      condition:
+        - css: ".s-card__subtitle"
+        - css: ".s-item__subtitle"
+      image:
+        - attr: {selector: "img.s-card__image", name: src}
+        - attr: {selector: "img", name: src}
+      shipping:
+        - css: ".s-card__shipping"
+        - css: ".s-item__shipping"

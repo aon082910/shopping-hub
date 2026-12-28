@@ -18,6 +18,9 @@ tests/fixtures/*
 !tests/fixtures/banggood/
 !tests/fixtures/dhgate/
 !tests/fixtures/globalsources/
+!tests/fixtures/ebay/
+!tests/fixtures/bestbuy/
+!tests/fixtures/octopart/
 _shots/
 
 # local editor/agent tooling

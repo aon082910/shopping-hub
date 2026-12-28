@@ -159,6 +159,19 @@ def main() -> int:
                       {"qty": 10, "price": 2.1, "currency": "USD"}],
             f"the ladder is carried as JSON (got {tiers})")
 
+    print("\nflight payload (Next.js / Apollo)")
+    from sourcehub.extract.jsonextract import objects_by_key, objects_containing
+    payload = json.dumps({"skuId": "1", "name": {"short": "Thing"},
+                          "buyingOptions": [{"skuId": "1"}]})
+    flight = ('<html><body><script>self.__next_f.push([1,'
+              + json.dumps(payload) + '])</script></body></html>')
+    objs = list(objects_by_key(flight, "buyingOptions"))
+    F.check(len(objs) == 1 and objs[0][0]["skuId"] == "1",
+            "a JSON key in a flight chunk is found")
+    F.check(list(objects_containing(flight, "buyingOptions",
+                                    ["skuId", "name"]))[0]["name"]["short"] == "Thing",
+            "the enclosing object is found by its key and fields")
+
     print("\nnothing found")
     empty = extract(good, "<html><body><p>no results</p></body></html>")
     F.check(not empty.ok, "a page with no cards is not ok")

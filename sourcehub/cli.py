@@ -1379,6 +1379,76 @@ def cmd_stats(args) -> int:
     return 0
 
 
+def cmd_export(args) -> int:
+    """Write the catalog in a tool-neutral form for another app or an agent.
+
+    `--format jsonl` is one product object per line (streamable); `json` is a
+    single document with the schema string; `csv` is the product table the web
+    export already uses. Filters mirror the search page: `--site`, `--q`,
+    `--category`, `--limit`.
+    """
+    from .pipeline.portable import export_document, export_jsonl
+
+    fmt = (args.format or "jsonl").lower()
+    with session_scope() as session:
+        products = session.scalars(
+            select(CanonicalProduct).order_by(CanonicalProduct.id)
+        ).all()
+        if args.site:
+            site = session.scalar(select(Site).where(Site.key == args.site))
+            if site is None:
+                print(f"unknown site {args.site!r}")
+                return 2
+            keep = set(session.scalars(
+                select(Offer.canonical_id).where(
+                    Offer.site_id == site.id, Offer.is_active.is_(True))
+            ).all())
+            products = [p for p in products if p.id in keep]
+        if args.q:
+            from .db.search import search_product_ids
+
+            ids = {pid for pid, _rel in search_product_ids(session, args.q, limit=args.limit or 100000)}
+            products = [p for p in products if p.id in ids]
+        if args.category:
+            needle = args.category.lower()
+            products = [p for p in products
+                        if p.category and needle in (p.category.path or "").lower()]
+        if args.limit:
+            products = products[:args.limit]
+        if not products:
+            print("no products matched")
+            return 1
+
+        if fmt == "csv":
+            from .pipeline.export import export_products_csv
+
+            text = export_products_csv(session, products)
+        elif fmt == "json":
+            import json as _json
+
+            text = _json.dumps(export_document(session, products), ensure_ascii=False,
+                               indent=1)
+        else:
+            text = export_jsonl(session, products)
+
+    if args.out and args.out != "-":
+        from pathlib import Path
+
+        Path(args.out).write_text(text, encoding="utf-8")
+        print(f"wrote {len(text):,} bytes, {len(products):,} products to {args.out}")
+    else:
+        print(text, end="")
+    return 0
+
+
+def cmd_mcp(args) -> int:
+    """The MCP server: the same catalog and crawl tools over stdio."""
+    from .mcp_server import main as mcp_main
+
+    mcp_main()
+    return 0
+
+
 # ------------------------------------------------------------------------ main
 
 
@@ -1593,6 +1663,18 @@ def build_parser() -> argparse.ArgumentParser:
     dm.set_defaults(func=cmd_demand)
 
     sub.add_parser("stats", help="catalog summary").set_defaults(func=cmd_stats)
+
+    ex = sub.add_parser("export", help="export products in a portable form for another app")
+    ex.add_argument("--format", choices=["jsonl", "json", "csv"], default="jsonl")
+    ex.add_argument("--site", help="only products with an active offer on this site")
+    ex.add_argument("--q", help="full-text query")
+    ex.add_argument("--category", help="substring of the category path")
+    ex.add_argument("--limit", type=int)
+    ex.add_argument("--out", "-", help="file to write (default stdout)")
+    ex.set_defaults(func=cmd_export)
+
+    mc = sub.add_parser("mcp", help="run the MCP server over stdio for Claude or other agents")
+    mc.set_defaults(func=cmd_mcp)
     return p
 
 

@@ -84,8 +84,11 @@ def status_of(*script):
     return selftest.probe(FakeAdapter(*script), "x")[0]
 
 
-def site_status(key, text):
-    adapter = get_adapter(key)
+def site_status(key, text, legacy=False):
+    from sourcehub.config import CrawlConfig
+
+    cfg = CrawlConfig({"sites": {key: {"extract": "legacy"}}}) if legacy else None
+    adapter = get_adapter(key, cfg)
     adapter._fetcher = FakeFetcher(text)
     adapter.fetch_html = lambda url, **kw: text
     return selftest.probe(adapter, "usb hub")[0]
@@ -136,13 +139,19 @@ def main() -> int:
     captcha = "<html>" + "x" * 80000 + "/_____tmd_____/verify</html>"
     check("alibaba captcha deep in the page", site_status("alibaba", captcha), "BLOCKED")
     check("ebay error page", site_status(
-        "ebay", "<html><head><title>Error Page | eBay</title></head></html>"), "BLOCKED")
+        "ebay", "<html><head><title>Error Page | eBay</title></head></html>",
+        legacy=True), "BLOCKED")
     check("ebay page with unknown markup is still a failure", site_status(
-        "ebay", "<html><head><title>usb hub | eBay</title></head></html>"), "FAIL")
+        "ebay", "<html><head><title>usb hub | eBay</title></head></html>",
+        legacy=True), "FAIL")
     check("greetbuy wants a login", site_status("greetbuy", json.dumps(
         {"status": -1, "msg": "Limited", "data": {"status": "needLogin"}})), "LOGIN")
-    check("bestbuy without a key", site_status("bestbuy", ""), "SKIP")
-    check("octopart without a key", site_status("octopart", ""), "SKIP")
+    # eBay, Best Buy and Octopart now have recipes; their API adapters are chosen
+    # only while keys are set (the keys are blanked above), so the recipe reports
+    # an empty page as DRIFT rather than the API adapter's SKIP/FAIL. A site still
+    # on its API adapter with no key stays SKIP: aliexpress has no recipe.
+    for key in ("ebay", "bestbuy", "octopart"):
+        check(f"{key} without a key uses its recipe", site_status(key, ""), "DRIFT")
 
     print("\nWorkflow verdict")
     verdict, broken, text = ci_health.triage(REPORT.format(extra=""))

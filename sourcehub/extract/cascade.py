@@ -132,6 +132,42 @@ def _raw_records(tier: Tier, html: str, tree, recipe: Recipe,
                     out.extend(item for item in record if isinstance(item, dict))
                 else:
                     out.append(record)
+        if out:
+            return out
+        # A Next.js / Apollo payload: a blob name that is a JSON key opens one
+        # object per chunk, and records_path "" means that object is the record
+        # (or the list inside it, when the key's value is an array). When the key
+        # sits inside a larger product object (Best Buy's `buyingOptions` is a
+        # list inside each product), the enclosing object is the record: it has
+        # the skuId, name, price and image the tier asks for.
+        from .jsonextract import objects_by_key, objects_containing
+
+        wanted = []
+        for rules in tier.fields.values():
+            for rule in rules:
+                if rule.op == "json" and rule.a:
+                    wanted.append(rule.a.split(".")[0])
+                    break
+        for name in tier.blob_names:
+            key = name.strip('"')
+            found: list[Any] = []
+            for obj in objects_by_key(html, key):
+                items = _walk(obj, tier.records_path) if tier.records_path else [obj]
+                for item in items:
+                    if isinstance(item, list):
+                        found.extend(x for x in item if isinstance(x, dict))
+                    elif isinstance(item, dict):
+                        found.append(item)
+            # When the key's value is a list inside a larger product object, the
+            # list items lack the fields the tier asks for; the enclosing object
+            # has them, so fall through to it.
+            complete = bool(found) and all(
+                f in found[0] for f in wanted) if wanted else bool(found)
+            if not complete and wanted:
+                enclosing = list(objects_containing(html, key, wanted))
+                if enclosing:
+                    found = enclosing
+            out.extend(found)
         return out
     return []
 

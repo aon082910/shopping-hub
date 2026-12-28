@@ -159,9 +159,9 @@ sites:
   # free Browse API when EBAY_CLIENT_ID/SECRET are set, else the search page.
   ebay:
     enabled: true
-    # eBay 403s plain HTTP scraping. With EBAY_CLIENT_ID/SECRET set the API is
-    # used and this is ignored; without keys the browser fallback is the only
-    # way the adapter returns anything.
+    # With EBAY_CLIENT_ID/SECRET set the official Browse API is used. Without
+    # keys the recipe reads the UK storefront's search page through Scrapling's
+    # stealth browser (the US site 403s plain HTTP and a normal browser from here).
     render: browser
     delay_seconds: 2.0
     concurrency: 2
@@ -172,6 +172,8 @@ sites:
   # entirely like octopart without Nexar credentials.
   bestbuy:
     enabled: true
+    # BESTBUY_API_KEY set -> Products API. Without it the recipe reads the search
+    # page's own embedded state (Next.js/Apollo) through the stealth browser.
     delay_seconds: 1.0
     concurrency: 2
 
@@ -186,7 +188,9 @@ sites:
     concurrency: 2
 
   octopart:
-    enabled: true      # needs OCTOPART_CLIENT_ID/SECRET, else skipped
+    enabled: true
+    # OCTOPART_CLIENT_ID/SECRET set -> Nexar GraphQL API. Without them the recipe
+    # reads the search page through the stealth browser (it sits behind PerimeterX).
     delay_seconds: 2.0
     concurrency: 1
 
