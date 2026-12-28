@@ -1,0 +1,30 @@
+# Banggood product page. It publishes a schema.org ProductGroup, which the shared
+# filler flattens across its variants, so the price range and description come off
+# that; the specification grid is the fallback source. Shipping is deliberately not
+# read: over plain HTTP the block is an unfilled "US$00.00" template, and a zero
+# shipping cost on every product would be worse than none.
+site: banggood
+phase: detail
+version: 1
+verified: "2026-12-28"
+base_url: https://www.banggood.com
+url_pattern: '-p-(\d+)\.html'
+required: [title]
+validators:
+  min_records: 1
+  min_priced_ratio: 0.0
+tiers:
+  - kind: jsonld
+    fields:
+      title: [{json: name}]
+      description: [{json: description}]
+      price: [{json: "offers.lowPrice"}, {json: "offers.price"}]
+      images: [{json: image}]
+  - kind: selectors
+    containers: ["h1", "[class*='product-info']"]
+    fields:
+      title: [{css: h1}]
+specs:
+  container: ["[class*='spec'] tr", ".product-specification tr", "[class*='parameter'] tr"]
+  key: [{css: "th"}, {css: "td:first-child"}]
+  value: [{css: "td:last-child"}]

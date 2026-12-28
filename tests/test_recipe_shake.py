@@ -39,17 +39,25 @@ def wrap_cards(html: str, container: str) -> str:
                         r"</div></div>" % container.lstrip("."), html, flags=re.S)
 
 
-def rename_classes(html: str, selectors: list[str]) -> str:
-    """Kill every class name a selector depends on.
+def rename_anchors(html: str, selectors: list[str]) -> str:
+    """Kill every class name and data attribute a selector depends on.
 
     All of them, not just the first: a recipe deliberately has a fallback chain, and
     renaming one candidate only would leave the fallback answering and prove nothing.
+    Class names appear as `class="..."` and data attributes as their own names, so
+    both are replaced wherever they occur.
     """
-    names: list[str] = []
+    classes: list[str] = []
+    attrs: list[str] = []
     for selector in selectors:
-        names += re.findall(r"\.([A-Za-z_][\w-]*)", selector)
-    for index, name in enumerate(dict.fromkeys(names)):
+        classes += re.findall(r"\.([A-Za-z_][\w-]*)", selector)
+        attrs += re.findall(r"\[([A-Za-z-]+)[^]]*\]", selector)
+    for index, name in enumerate(dict.fromkeys(classes)):
         html = re.sub(rf"(?<![\w-]){re.escape(name)}(?![\w-])", f"x{index}f2c", html)
+    for name in dict.fromkeys(attrs):
+        if not name.startswith("data-"):
+            continue
+        html = html.replace(name, f"data-x{len(name)}f2c")
     return html
 
 
@@ -104,7 +112,7 @@ def run_site(site: str) -> None:
                 f"{site}: {kind} keeps {len(got.records)}/{base} (floor {floor})")
 
     selectors = [s for t in recipe.tiers if t.kind == "selectors" for s in t.containers]
-    renamed = extract(recipe, rename_classes(html, selectors))
+    renamed = extract(recipe, rename_anchors(html, selectors))
     F.check(len(renamed.records) == 0,
             f"{site}: a class rename yields 0 (so repair triggers), got "
             f"{len(renamed.records)}")
@@ -130,7 +138,7 @@ def shake_detail(site: str, _search: object) -> None:
         got = extract(recipe, mutate(kind, html, container))
         F.check(bool(got.records), f"{site} detail: survives {kind}")
     selectors = [s for t in recipe.tiers if t.kind == "selectors" for s in t.containers]
-    renamed = extract(recipe, rename_classes(html, selectors))
+    renamed = extract(recipe, rename_anchors(html, selectors))
     F.check(len(renamed.records) == 0,
             f"{site} detail: a class rename yields 0, got {len(renamed.records)}")
 

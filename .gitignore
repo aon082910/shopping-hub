@@ -15,6 +15,7 @@ tests/fixtures/*
 !tests/fixtures/madeinchina/
 !tests/fixtures/buckydrop/
 !tests/fixtures/lcsc/
+!tests/fixtures/banggood/
 _shots/
 
 # local editor/agent tooling
