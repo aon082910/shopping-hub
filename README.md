@@ -6,7 +6,7 @@ Sites that don't ship to the US are marked, and the product page shows what a fo
 
 ![Shopping Hub home page: catalog summary, newest listings, categories and sources](docs/screenshot.png)
 
-Image: [allornothing/shopping-hub](https://hub.docker.com/r/allornothing/shopping-hub) Â· Source: [aon082910/shopping-hub](https://github.com/aon082910/shopping-hub)
+Image: [allornothing/shopping-hub](https://hub.docker.com/r/allornothing/shopping-hub) · Source: [AllorNothingHQ/shopping-hub](https://github.com/AllorNothingHQ/shopping-hub)
 
 ## Install
 
@@ -99,4 +99,4 @@ Taobao, Tmall and 1688 need a logged-in session, and most marketplaces rate-limi
 
 ## Help
 
-[Open an issue](https://github.com/aon082910/shopping-hub/issues). MIT licensed.
+[Open an issue](https://github.com/AllorNothingHQ/shopping-hub/issues). MIT licensed.

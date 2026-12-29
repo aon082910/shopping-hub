@@ -10,7 +10,7 @@ FROM mcr.microsoft.com/playwright/python:v1.66.1-noble
 
 LABEL org.opencontainers.image.title="Shopping Hub" \
       org.opencontainers.image.description="Cross-marketplace product aggregation and price comparison" \
-      org.opencontainers.image.source="https://github.com/aon082910/shopping-hub"
+      org.opencontainers.image.source="https://github.com/AllorNothingHQ/shopping-hub"
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
