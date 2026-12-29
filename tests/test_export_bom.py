@@ -12,6 +12,7 @@ import io
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -97,6 +98,13 @@ def run() -> int:
     check("comments and blanks skipped", parse_bom("# note\n\n  \nwidget"), [("widget", 1)])
     check("bullets stripped", parse_bom("- widget x2"), [("widget", 2)])
     check("multi-line", len(parse_bom("a x1\nb x2\nc")), 3)
+    check("comma, x and spaces", parse_bom("widget , x 10"), [("widget", 10)])
+    check("leading qty with x", parse_bom("10x widget"), [("widget", 10)])
+    check("long number is not a qty", parse_bom("widget 1234567"), [("widget 1234567", 1)])
+    started = time.perf_counter()
+    parse_bom("a" + " " * 800 + "b")
+    parse_bom("a" + " ," * 400 + "b")
+    check_true("a line of spaces is read at once", time.perf_counter() - started < 0.2)
 
     print()
     print("landed cost, not unit price")
