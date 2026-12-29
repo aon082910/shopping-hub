@@ -183,11 +183,12 @@ def parse_bom(text: str) -> list[tuple[str, int]]:
             continue
 
         qty = 1
-        m = re.search(r"[\s,]+x?\s*(\d{1,6})\s*$", line, re.I)
+        # Each run of spaces is tried once, from its start: a line of spaces used to take seconds.
+        m = re.search(r"(?<![\s,])[\s,]+(?:x\s*)?(\d{1,6})$", line, re.I)
         if m:
             qty, line = int(m.group(1)), line[: m.start()].strip().rstrip(",")
         else:
-            m = re.match(r"^(\d{1,6})\s*x?\s+(.+)$", line, re.I)
+            m = re.match(r"^(\d{1,6})(?:\s*x)?\s+(.+)$", line, re.I)
             if m:
                 qty, line = int(m.group(1)), m.group(2).strip()
 
