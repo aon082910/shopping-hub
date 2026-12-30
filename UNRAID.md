@@ -241,7 +241,7 @@ drop it to save. It commits in batches, so it is safe while the app is running.
 
 ## Scheduled crawling
 
-`SOURCEHUB_MODE=serve` runs the scheduler inside the web container. Five jobs are
+`SOURCEHUB_MODE=serve` runs the scheduler inside the web container. Seven jobs are
 registered at boot; timings live in `config.yaml` under `schedule:` and are read in
 your `TZ`:
 
@@ -249,9 +249,11 @@ your `TZ`:
 schedule:
   full_crawl: "0 3 * * *"        # 03:00 daily
   refresh_prices: "0 */6 * * *"  # every 6 hours
+  spider_feed: "20 * * * *"      # hourly, only when Spider-Hub is set up
   fx_rates: "30 2 * * *"
   rematch: "0 5 * * 0"           # Sundays
   health_check: "0 7 * * *"
+  retention: "0 4 * * 0"         # Sundays
 ```
 
 Edit, then restart the container.
@@ -280,6 +282,7 @@ None of these are required to boot; the app skips whatever capability is missing
 | `SOURCEHUB_PROXY` | Crawls come from your home IP. Fine for light use; a residential proxy is strongly recommended for sustained crawling. One URL, or several comma-separated for round-robin |
 | `CN_PROVIDER_KEY` | Taobao / Tmall / 1688 stay unavailable without a browser login. See below |
 | `OCTOPART_CLIENT_ID` / `SECRET` | Electronic-component part-number lookup is skipped |
+| `SPIDERHUB_URL` / `SPIDERHUB_APP_KEY` | No shops from Spider-Hub. The address is its data API, `http://<server IP>:8788`; the key comes from its Settings, **Keys for apps** |
 
 Translations are cached by content hash, so a repeat crawl of the same listings costs
 nothing.

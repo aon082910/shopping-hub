@@ -30,6 +30,8 @@ Open `http://127.0.0.1:8000`. There's a `docker-compose.yml` in the repo too.
 | `TRUSTED_PROXIES` | empty | IPs or CIDRs of reverse proxies whose forwarding headers are believed. **Set it behind a tunnel or proxy** (AoN Sign-In S-RATE-4): 50 failed sign-ins in 15 minutes from one client address block that address for every user name, and with it empty every visitor has the proxy's address, so 50 wrong tries by anyone lock everyone out for up to 15 minutes. List the address the tunnel's or proxy's requests arrive from (look at `client=` in a sign-in log line); the proxy must send `X-Forwarded-For`. |
 | `CORS_ORIGINS` | empty | Other full origins (`https://host`) allowed to send signed-in writes. Rarely needed |
 | `SOURCEHUB_PROXY` | none | Optional residential proxy for heavy crawling |
+| `SPIDERHUB_URL` | empty | Address of Spider-Hub's data API, for example `http://192.0.2.10:8788`. See **Shops from Spider-Hub** |
+| `SPIDERHUB_APP_KEY` | empty | The key for apps from Spider-Hub's Settings. Set it in the container template, never in a file in the repo |
 | `OIDC_ISSUER` | empty | Single sign-on provider address (for example `https://auth.example.com`). Single sign-on stays off until this, `OIDC_CLIENT_ID` and `OIDC_REDIRECT_URL` are set |
 | `OIDC_CLIENT_ID` | empty | This app's client ID at the provider (one client per app) |
 | `OIDC_CLIENT_SECRET` | empty | The client's secret. Set it in the container template, never in a file in the repo |
@@ -71,6 +73,21 @@ Each site is parsed by a recipe: a small YAML file of ordered rules for a listin
 When a page stops matching, the crawl asks the configured LLM gateway for new rules and keeps them only if the repair finds at least as many listings as the site usually does. Learned rules live in `/config/recipes/` (shipped ones in the image), the last three versions are kept, and a site repairs at most once every 6 hours. `extract: legacy` in a site's block of `config.yaml` pins a site back to its hand-written adapter where one still exists (the API sites and the category walkers); sites that are recipe-only are parsed by their recipe regardless. `heal: false` turns repair off for it.
 
 Repairs are rate-limited and reviewed only by their own result: an answer that finds too little, prices a listing at zero or produces the wrong URL shape is thrown away and the old recipe stays. The **Parse** column on the admin page shows each site's recipe version and tier.
+
+## Shops from Spider-Hub
+
+Spider-Hub is a self-hosted scraper: you click the data on a shop's page, and it collects the whole catalog on a schedule. Shopping Hub can read its product feed, so a shop without a recipe here still shows up in the comparison.
+
+1. In Spider-Hub, make a key under **Keys for apps** and tick the shops.
+2. Set `SPIDERHUB_URL` (the data API, normally port 8788, not the page you sign in to) and `SPIDERHUB_APP_KEY`, then restart. A container often cannot find a `.local` name; use the IP address then.
+3. Open **Admin** and press **Import now**. After that, new runs are read every hour (`spider_feed` under `schedule:` in `config.yaml`).
+
+Good to know:
+
+- Each shop becomes a site with the name it has in Spider-Hub. Price watches are checked right after an import.
+- A price that Spider-Hub could not read for certain, or one without a currency, stays empty. Set the shop's currency in Spider-Hub.
+- A product leaves when Spider-Hub marks it as gone, or when no run has found it for 30 days. Nothing is removed because Spider-Hub does not answer; only after 30 days without contact do its products go, like those of any other site.
+- If a shop is also crawled here, every product shows twice. Admin warns about it.
 
 ## Exporting for another app
 

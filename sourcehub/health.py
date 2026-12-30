@@ -17,6 +17,11 @@ Statuses:
               anything current, and is never going to be superseded by a
               fresh run to prove otherwise
 
+A site that comes from Spider-Hub's feed never crawls, so its history here says nothing.
+It has its own statuses: ``ok``, ``waiting`` (Spider-Hub has no saved run yet), ``failed``
+(the feed could not be read, or not all of it saved) and ``not in feed`` (its tick for this
+app is gone).
+
 "broken" is deliberately distinguished from "idle": a site that has *never* worked
 is a setup problem, while one that worked last week and yields zero today is a
 regression, and they need different responses. "disabled" is deliberately
@@ -37,7 +42,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .config import load_crawl_config
-from .db.models import CrawlRun, Offer, Site
+from .db.models import CrawlRun, FeedSource, Offer, Site
 
 RECENT_RUNS = 5
 BASELINE_RUNS = 20
@@ -60,10 +65,32 @@ class SiteHealth:
     recipe_version: Optional[int] = None
     tier: str = ""
     healed: bool = False
+    from_feed: bool = False
+    also_crawled: str = ""    # the site here that is the same shop
 
     @property
     def needs_attention(self) -> bool:
-        return self.status in ("broken", "drifted", "degraded", "blocked")
+        return self.status in ("broken", "drifted", "degraded", "blocked", "failed")
+
+
+def _feed_health(session: Session, source: FeedSource, active: int) -> SiteHealth:
+    from .pipeline.spider_feed import also_crawled
+
+    if source.error:
+        status, detail = "failed", source.error
+    elif source.failed:
+        status, detail = "failed", f"{source.failed} products could not be saved"
+    elif not source.listed:
+        status, detail = "not in feed", "the key may not read this site any more"
+    elif source.saved is None:
+        status, detail = "waiting", "no saved run in Spider-Hub yet"
+    else:
+        status = "ok"
+        detail = f"from Spider-Hub, collected {dt.datetime.fromtimestamp(source.saved):%Y-%m-%d %H:%M}"
+        if source.no_price:
+            detail += f", {source.no_price} without a price"
+    return SiteHealth(source.site_key, source.name, status, 0, 0.0, 0.0, 0, None, active, detail,
+                      from_feed=True, also_crawled=also_crawled(session, source.url) or "")
 
 
 def _avg(values: list[int]) -> float:
@@ -82,7 +109,16 @@ def adapter_health(session: Session) -> list[SiteHealth]:
     now = dt.datetime.now(dt.timezone.utc)
     out: list[SiteHealth] = []
 
-    for site in session.scalars(select(Site).order_by(Site.name)).all():
+    sites = session.scalars(select(Site).order_by(Site.name)).all()
+    ids = {site.key: site.id for site in sites}
+    feeds = session.scalars(select(FeedSource).order_by(FeedSource.name)).all()
+    for source in feeds:
+        out.append(_feed_health(session, source, int(offer_counts.get(ids.get(source.site_key), 0) or 0)))
+    from_feed = {source.site_key for source in feeds}
+
+    for site in sites:
+        if site.key in from_feed:
+            continue
         active = int(offer_counts.get(site.id, 0) or 0)
         if not cfg.site(site.key).get("enabled", True):
             out.append(SiteHealth(site.key, site.name, "disabled", 0, 0.0, 0.0, 0,
@@ -147,7 +183,7 @@ def adapter_health(session: Session) -> list[SiteHealth]:
         out.append(SiteHealth(site.key, site.name, status, len(recent), recent_avg,
                               baseline_avg, failures, last_run, active, detail,
                               last.recipe_version, last.tier or "", bool(last.healed)))
-    return out
+    return sorted(out, key=lambda r: r.site_name)
 
 
 def health_summary(session: Session) -> dict:
@@ -158,6 +194,6 @@ def health_summary(session: Session) -> dict:
         "counts": {
             s: sum(1 for r in rows if r.status == s)
             for s in ("ok", "healed", "degraded", "broken", "drifted", "blocked",
-                      "idle", "new", "disabled")
+                      "idle", "new", "disabled", "waiting", "failed", "not in feed")
         },
     }

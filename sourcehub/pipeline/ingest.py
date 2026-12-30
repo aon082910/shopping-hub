@@ -29,6 +29,7 @@ from ..config import CrawlConfig, load_crawl_config
 from ..db.models import (
     CanonicalProduct,
     CrawlRun,
+    FeedSource,
     Offer,
     OfferSpec,
     OfferVariant,
@@ -39,7 +40,7 @@ from ..db.models import (
 )
 from ..db.search import index_product
 from ..db.session import session_scope
-from ..scrapers import RawOffer, SiteAdapter, get_adapter
+from ..scrapers import ADAPTERS, RawOffer, SiteAdapter, get_adapter
 from ..util.money import FxConverter
 from ..util.text import find_gtin, normalize_gtin, normalize_spec_key, truncate
 from .categories import Categorizer, recount_categories
@@ -227,7 +228,7 @@ def _apply_raw(ctx: IngestContext, offer: Offer, raw: RawOffer, site: Site) -> N
 
     offer.in_stock = bool(raw.in_stock)
     offer.is_active = True
-    offer.last_seen = now
+    offer.last_seen = raw.seen_at or now
     if offer.first_seen is None:
         offer.first_seen = now
     if raw.detail_fetched:
@@ -715,7 +716,10 @@ def refresh_prices(
         query = (
             select(Offer, Site.key)
             .join(Site, Site.id == Offer.site_id)
-            .where(Offer.is_active.is_(True), Offer.last_seen < cutoff)
+            .where(Offer.is_active.is_(True), Offer.last_seen < cutoff,
+                   # A site from a feed has no adapter to ask. Left out here and not after
+                   # the limit, or its offers would take the places of the others.
+                   Site.key.in_(ADAPTERS))
             .order_by(Offer.last_seen)
             .limit(limit)
         )
@@ -759,17 +763,24 @@ def refresh_prices(
 
 
 def deactivate_stale(days: int = 30) -> int:
-    """Mark offers not seen in ``days`` as inactive and refresh their products."""
+    """Mark offers not seen in ``days`` as inactive and refresh their products.
+
+    A site from Spider-Hub's feed is left out while the feed answers: its offers stay as
+    long as the feed lists them, and the import retires the old ones itself.
+    """
     cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
     with session_scope() as session:
-        stale = session.scalars(
-            select(Offer).where(Offer.is_active.is_(True), Offer.last_seen < cutoff)
-        ).all()
+        fed = [f.site_key for f in session.scalars(
+            select(FeedSource).where(FeedSource.last_ok_at >= cutoff)).all()]
+        old = (Offer.is_active.is_(True), Offer.last_seen < cutoff,
+               Offer.site_id.not_in(select(Site.id).where(Site.key.in_(fed))))
+        stale = session.scalars(select(Offer).where(*old)).all()
         affected = {o.canonical_id for o in stale if o.canonical_id}
         session.execute(
             update(Offer)
-            .where(Offer.is_active.is_(True), Offer.last_seen < cutoff)
+            .where(*old)
             .values(is_active=False)
+            .execution_options(synchronize_session=False)
         )
         session.flush()
         for cid in affected:

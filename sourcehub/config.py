@@ -91,6 +91,11 @@ class Settings(BaseSettings):
         "(KHTML, like Gecko) Chrome/127.0.0.0 Safari/537.36"
     )
 
+    # Spider-Hub's product feed (pipeline/spider_feed.py). The key is a secret: it is
+    # never shown, logged or put in an address.
+    spiderhub_url: str = ""
+    spiderhub_app_key: str = ""
+
     # official APIs
     aliexpress_app_key: str = ""
     aliexpress_app_secret: str = ""
