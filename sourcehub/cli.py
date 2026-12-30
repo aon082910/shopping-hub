@@ -32,6 +32,7 @@ from .pipeline.ingest import (
     crawl_site,
     crawl_site_categories,
     deactivate_stale,
+    recheck_prices,
     refresh_prices,
 )
 from .util.money import refresh_fx_rates
@@ -133,6 +134,17 @@ def cmd_refresh(args) -> int:
         _csv(args.sites), older_than_hours=args.older_than, limit=args.limit
     )
     print(f"Price refresh: {stats}")
+    return 0
+
+
+def cmd_recheck_prices(args) -> int:
+    n = recheck_prices(args.site, [float(p) for p in _csv(args.prices)], dry_run=args.dry_run)
+    print(f"{n['found']} listings have such a price.")
+    if args.dry_run:
+        print("Dry run: nothing was asked or saved.")
+    else:
+        print(f"{n['updated']} updated, {n['cleared']} now without a price because the shop does "
+              f"not know them, {n['failed']} left as they were after an error.")
     return 0
 
 
@@ -1648,6 +1660,17 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--dry-run", action="store_true",
                     help="report what would change without saving")
     sp.set_defaults(func=cmd_split_placeholders)
+
+    from .scrapers.registry import ADAPTERS
+
+    rp = sub.add_parser(
+        "recheck-prices",
+        help="ask a shop again about listings with a suspicious price, such as 0.99 for a first order",
+    )
+    rp.add_argument("--site", required=True, choices=sorted(ADAPTERS))
+    rp.add_argument("--prices", required=True, help="USD prices, comma separated: 0.33,0.99")
+    rp.add_argument("--dry-run", action="store_true", help="only count the listings")
+    rp.set_defaults(func=cmd_recheck_prices)
 
     sm = sub.add_parser("split-models", help="separate close models, and listings joined by a part number such as \"Does not apply\"")
     sm.add_argument("--dry-run", action="store_true",
