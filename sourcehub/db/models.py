@@ -554,6 +554,8 @@ class FeedSource(Base):
     error: Mapped[Optional[str]] = mapped_column(String(255))
     no_price: Mapped[int] = mapped_column(Integer, default=0)
     failed: Mapped[int] = mapped_column(Integer, default=0)
+    # Listings left out because this app still crawls the same shop itself and has them.
+    waiting: Mapped[int] = mapped_column(Integer, default=0)
 
     @property
     def site_key(self) -> str:

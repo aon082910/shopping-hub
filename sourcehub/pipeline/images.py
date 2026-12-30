@@ -16,6 +16,7 @@ import hashlib
 import io
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Iterable, Optional
 
@@ -31,6 +32,7 @@ log = logging.getLogger(__name__)
 THUMB_SIZE = (400, 400)
 MIN_DIMENSION = 80  # below this it's a sprite/icon, not product photography
 MAX_BYTES = 12 * 1024 * 1024
+PREFETCH_WORKERS = 4
 
 # The picture a shop shows until the real one has loaded. The whole file name has to say
 # so: "front-loading-washer.jpg" is a photo.
@@ -52,6 +54,7 @@ class ImageStore:
         self.root = get_settings().media_path
         self._fetcher = fetcher
         self._owns_fetcher = fetcher is None
+        self._ready: dict[str, Optional[bytes]] = {}
 
     @property
     def fetcher(self) -> Fetcher:
@@ -65,6 +68,38 @@ class ImageStore:
             self._fetcher = None
 
     # ------------------------------------------------------------------ public
+
+    def prefetch(self, wanted: dict[str, str | None]) -> None:
+        """Download pictures ahead of ``ingest``, given as {address: referer}.
+
+        ``ingest`` runs inside a write, and SQLite lets nobody else write until that ends.
+        Replaces what the last call fetched. A picture that failed is not asked for again.
+        """
+        urls = {full: referer for url, referer in wanted.items()
+                if (full := _upgrade_url(url)) and not is_placeholder(full)}
+        # A session of the HTTP library is not safe to share between threads.
+        parts = [list(urls.items())[n::PREFETCH_WORKERS] for n in range(PREFETCH_WORKERS)]
+        parts = [part for part in parts if part]
+        self._ready = {}
+        if not parts:
+            return
+
+        def load(part):
+            fetcher, out = Fetcher(delay=0.3, retries=2, timeout=30), {}
+            try:
+                for url, referer in part:
+                    try:
+                        out[url] = fetcher.download(url, referer=referer)
+                    except Exception as e:
+                        log.debug("image download failed %s: %s", url, e)
+                        out[url] = None
+            finally:
+                fetcher.close()
+            return out
+
+        with ThreadPoolExecutor(len(parts)) as pool:
+            for out in pool.map(load, parts):
+                self._ready.update(out)
 
     def ingest_many(
         self,
@@ -110,11 +145,14 @@ class ImageStore:
         if existing:
             return existing
 
-        try:
-            data = self.fetcher.download(url, referer=referer)
-        except Exception as e:
-            log.debug("image download failed %s: %s", url, e)
-            return None
+        if url in self._ready:
+            data = self._ready[url]
+        else:
+            try:
+                data = self.fetcher.download(url, referer=referer)
+            except Exception as e:
+                log.debug("image download failed %s: %s", url, e)
+                return None
 
         if not data or len(data) > MAX_BYTES:
             return None
