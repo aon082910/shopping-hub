@@ -34,12 +34,28 @@ from .util.money import refresh_fx_rates
 log = logging.getLogger(__name__)
 
 
+def _retire_after_days() -> int:
+    """crawl.retire_after_days, where 0 is never. What is not a number of days is never too:
+    an offer kept too long can still be retired tomorrow."""
+    value = load_crawl_config().crawl("retire_after_days", 30)
+    if value is True:  # "on" in YAML, which would count as 1 day
+        return 30
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
 def job_full_crawl() -> None:
     log.info("scheduled: full crawl starting")
     results = crawl_all()
     for key, stats in results.items():
         log.info("  %s: %s", key, stats)
-    removed = deactivate_stale(days=30)
+    # Read after the crawl, which takes hours: a change made meanwhile counts.
+    days = _retire_after_days()
+    removed = deactivate_stale(days=days) if days else 0
+    if not days:
+        log.info("retiring is off (crawl.retire_after_days): old listings stay")
 
     # Immediately, not on its own schedule: an alert that fires six hours late on a
     # listing that has since sold out is worthless.
