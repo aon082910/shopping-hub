@@ -231,6 +231,7 @@ def _apply_raw(ctx: IngestContext, offer: Offer, raw: RawOffer, site: Site) -> N
 
     offer.in_stock = bool(raw.in_stock)
     offer.is_active = True
+    offer.gone_since = None
     offer.last_seen = raw.seen_at or now
     if offer.first_seen is None:
         offer.first_seen = now
@@ -737,6 +738,7 @@ def crawl_all(
 # next refresh: asking a bot check again only deepens the block, and a site that is down
 # takes a minute per offer to say so.
 REFRESH_GIVE_UP = 5
+GONE_AFTER = dt.timedelta(hours=12)
 
 
 def refresh_prices(
@@ -811,7 +813,8 @@ def _refresh_site(
 ) -> None:
     ids = {pid: offer_id for offer_id, _, pid, _ in rows}
     reasons: Counter[str] = Counter()
-    updated = asked = in_a_row = 0
+    updated = asked = in_a_row = retired = 0
+    gone: list[int] = []
     adapter = get_adapter(site_key, cfg)
     try:
         with session_scope() as session:
@@ -844,9 +847,14 @@ def _refresh_site(
                         session.commit()
                         reasons[_reason(e)] += 1
                         log.debug("[%s] refresh failed for %s: %s", site_key, known.site_product_id, e)
+                        if e is raw and getattr(e, "status", None) in (404, 410):
+                            gone.append(offer_id)
                         in_a_row = in_a_row + 1 if e is raw and _site_trouble(e) else 0
                         if in_a_row >= REFRESH_GIVE_UP:
                             break
+                # Without a single good answer it is the shop that changed its addresses.
+                if updated:
+                    retired = _retire_gone(session, gone)
             finally:
                 answers.close()
                 ctx.close()
@@ -860,9 +868,34 @@ def _refresh_site(
         why = "; ".join(f"{n}x {reason}" for reason, n in reasons.most_common(3))
         log.log(
             logging.WARNING if failed or not_asked else logging.INFO,
-            "[%s] price refresh: %s updated, %s failed, %s not asked%s",
+            "[%s] price refresh: %s updated, %s failed, %s not asked%s%s",
             site_key, updated, failed, not_asked, f" ({why})" if why else "",
+            f", {retired} taken out because their page is gone" if retired else "",
         )
+
+
+def _retire_gone(session: Session, offer_ids: list[int]) -> int:
+    """Take out offers whose page was gone before too, at least ``GONE_AFTER`` ago."""
+    now = dt.datetime.now(dt.timezone.utc)
+    leaving = []
+    for offer in session.scalars(select(Offer).where(Offer.id.in_(offer_ids))):
+        if offer.gone_since is None:
+            offer.gone_since = now
+        elif now - _aware(offer.gone_since) >= GONE_AFTER:
+            offer.is_active = False
+            leaving.append(offer)
+    session.flush()
+    _rebuild_products(session, {o.canonical_id for o in leaving if o.canonical_id})
+    session.commit()
+    return len(leaving)
+
+
+def _rebuild_products(session: Session, product_ids: Iterable[int]) -> None:
+    for cid in product_ids:
+        product = session.get(CanonicalProduct, cid)
+        if product is not None:
+            rebuild_product(session, product)
+            index_product(session, product)
 
 
 def _mark_tried(session: Session, offer_id: int) -> None:
@@ -936,11 +969,7 @@ def deactivate_stale(days: int = 30) -> int:
             .execution_options(synchronize_session=False)
         )
         session.flush()
-        for cid in affected:
-            product = session.get(CanonicalProduct, cid)
-            if product is not None:
-                rebuild_product(session, product)
-                index_product(session, product)
+        _rebuild_products(session, affected)
         recount_categories(session)
         return len(stale)
 
