@@ -61,6 +61,9 @@ _PRICE_RE = re.compile(
     r"\s*(?P<code>" + _CODE + r")?",
     re.IGNORECASE,
 )
+# What follows the low end of "10.50 - 20.75 USD". Not the 1 of "1 - 99 $2.30", a quantity.
+_RANGE_END_RE = re.compile(
+    r"\s*[-–~]\s*" + _NUM + r"\s*(?:" + _SYM + "|" + _CODE + r")(?!\s*\d)", re.IGNORECASE)
 _QTY_RE = re.compile(
     r"(?P<num>\d[\d,\s]*)\s*"
     r"(?P<unit>pieces?|pcs?|sets?|units?|bags?|boxes?|cartons?|pairs?|meters?|m\b|"
@@ -113,7 +116,7 @@ def parse_price(
                 currency = symbol_to_currency(sym)
         # A bare number with no symbol anywhere is probably not a price fragment
         # unless we already locked a currency from an earlier match.
-        if sym or code or currency:
+        if sym or code or currency or _RANGE_END_RE.match(str(text), m.end("num")):
             values.append(val)
 
     if not values:

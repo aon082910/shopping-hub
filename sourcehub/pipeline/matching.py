@@ -61,6 +61,10 @@ from .images import is_placeholder, phash_similarity
 
 log = logging.getLogger(__name__)
 
+# How alike the titles of two listings of one seller must be to count as one product when
+# a picture is what they share.
+SAME_SELLER_TITLE = 0.8
+
 DEFAULT_WEIGHTS = {
     "gtin": 1.00,
     "mpn": 0.92,
@@ -441,13 +445,7 @@ class MatchEngine:
 
         # --- title ---
         product_tokens = title_tokens(product.title_en)
-        title_score = 0.0
-        if offer_tokens and product_tokens:
-            token_ratio = fuzz.token_set_ratio(
-                normalize_title(offer_title), normalize_title(product.title_en)
-            ) / 100.0
-            jaccard = len(offer_tokens & product_tokens) / len(offer_tokens | product_tokens)
-            title_score = 0.6 * token_ratio + 0.4 * jaccard
+        title_score = _title_score(offer_title, product.title_en)
         signals["title"] = round(title_score, 3)
 
         # --- specs ---
@@ -494,6 +492,12 @@ class MatchEngine:
         else:
             score = base
 
+        # A seller puts one picture on many listings. Between two of the same seller it says
+        # nothing, and a seller lists one thing under one title.
+        if strong_image and title_score < SAME_SELLER_TITLE and self._only_own_picture(product, offer, offer_phashes):
+            signals["seller_picture"] = True
+            score = min(score, self.review_threshold - 0.01 - code_bonus)
+
         score = min(1.0, score + code_bonus)
         if signals.get("code_conflict"):
             score *= 0.75
@@ -513,6 +517,19 @@ class MatchEngine:
             .limit(4)
         ).all()
         return [r for r in rows if r]
+
+    def _only_own_picture(self, product: CanonicalProduct, offer: Offer, phashes: list[str]) -> bool:
+        """Whether the product shares a picture with this offer only through the same seller."""
+        if not offer.seller_name:
+            return False
+        rows = self.session.execute(
+            select(Offer.site_id, Offer.seller_name, Image.phash)
+            .join(Image, Image.offer_id == Offer.id)
+            .where(Offer.canonical_id == product.id, Offer.id != offer.id, Image.phash.is_not(None))
+        ).all()
+        sharing = {(site, seller) for site, seller, theirs in rows
+                   if any(phash_similarity(a, theirs, self.max_phash_distance) >= 0.85 for a in phashes)}
+        return sharing == {(offer.site_id, offer.seller_name)}
 
     def _product_phashes(self, product: CanonicalProduct) -> list[str]:
         # Two queries, because one with "or" over both tables reads every picture there is.
@@ -548,6 +565,14 @@ def _phash_band_filters(phashes: list[str]):
             band = ph[i * 4 : (i + 1) * 4]
             filters.append((sa_func.substr(Image.phash, i * 4 + 1, 4), band))
     return filters
+
+
+def _title_score(a: str | None, b: str | None) -> float:
+    ta, tb = title_tokens(a), title_tokens(b)
+    if not ta or not tb:
+        return 0.0
+    ratio = fuzz.token_set_ratio(normalize_title(a), normalize_title(b)) / 100.0
+    return 0.6 * ratio + 0.4 * len(ta & tb) / len(ta | tb)
 
 
 def _spec_map(specs: Sequence[OfferSpec]) -> dict[str, str]:
@@ -772,16 +797,22 @@ def split_close_models(
     ).all()
     # Compared with the listing the product began with. The product's own title is picked from
     # all its listings, so it can be the one of the listing that does not belong there.
-    first = {
-        cid: title_en or title_raw for cid, title_en, title_raw in session.execute(
-            select(Offer.canonical_id, Offer.title_en, Offer.title_raw).where(
+    first, seller = {}, {}
+    for cid, title_en, title_raw, site_id, name in session.execute(
+            select(Offer.canonical_id, Offer.title_en, Offer.title_raw, Offer.site_id, Offer.seller_name).where(
                 Offer.match_method == "new", Offer.is_active.is_(True),
-                Offer.canonical_id.in_({o.canonical_id for o, _ in rows}))
-        )
-    }
+                Offer.canonical_id.in_({o.canonical_id for o, _ in rows}))):
+        first[cid], seller[cid] = title_en or title_raw, (site_id, name)
+
+    def other_thing_of_seller(o: Offer) -> bool:
+        return bool(o.match_method == "weighted" and o.seller_name
+                    and seller.get(o.canonical_id) == (o.site_id, o.seller_name)
+                    and _title_score(o.title_en or o.title_raw, first[o.canonical_id]) < SAME_SELLER_TITLE)
+
     loose = [o for o, title in rows
              if variants_conflict(o.title_en or o.title_raw, first.get(o.canonical_id, title))
-             or (o.match_method == "brand_mpn" and not names_a_product(o.brand, o.mpn))]
+             or (o.match_method == "brand_mpn" and not names_a_product(o.brand, o.mpn))
+             or other_thing_of_seller(o)]
     # Taken off by a run that was interrupted: no product, but still the method that gave them one.
     loose += session.scalars(select(Offer).where(
         Offer.is_active.is_(True), Offer.canonical_id.is_(None), Offer.match_method.is_not(None))).all()

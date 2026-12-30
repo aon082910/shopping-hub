@@ -191,6 +191,7 @@ def run() -> int:
     web = signed_in(app)
     shown = web.get(f"/product/{product_of('1').slug}")
     check("the product page has both sites", (shown.status_code, "Proto Shop" in shown.text, "lcsc.com/L1" in shown.text), (200, True, True))
+    ingest.crawl_all = lambda *a, **k: {}  # few hits start a live search, and that would ask real shops
     shown = web.get("/search", params={"q": "relay board", "site": "feed-aaa"})
     check("search with the site filter finds it", (shown.status_code, product_of("2").slug in shown.text), (200, True))
     check("another site's filter does not", product_of("2").slug in web.get("/search", params={"q": "relay board", "site": "lcsc"}).text, False)

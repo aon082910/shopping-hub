@@ -53,7 +53,7 @@ def job_full_crawl() -> None:
         log.info("  %s: %s", key, stats)
     # Read after the crawl, which takes hours: a change made meanwhile counts.
     days = _retire_after_days()
-    removed = deactivate_stale(days=days) if days else 0
+    removed = deactivate_stale(days=days, crawled=load_crawl_config()) if days else 0
     if not days:
         log.info("retiring is off (crawl.retire_after_days): old listings stay")
 

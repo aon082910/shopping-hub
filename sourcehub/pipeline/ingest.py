@@ -21,11 +21,12 @@ import datetime as dt
 import logging
 import re
 import threading
+import time
 from collections import Counter
 from dataclasses import dataclass
 from typing import Iterable, Optional, Sequence
 
-from sqlalchemy import case, select, update
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from ..config import CrawlConfig, load_crawl_config
@@ -44,6 +45,7 @@ from ..db.models import (
 from ..db.search import index_product
 from ..db.session import session_scope
 from ..scrapers import ADAPTERS, RawOffer, SiteAdapter, get_adapter
+from ..scrapers.base import NotListed
 from ..util.money import FxConverter
 from ..util.text import find_gtin, normalize_gtin, normalize_spec_key, truncate
 from .categories import Categorizer, recount_categories
@@ -554,6 +556,7 @@ def _run_sources(
     fetch_details: bool,
     detail_limit: int | None,
     batch_size: int,
+    gate: Optional[_DetailGate] = None,
 ) -> IngestStats:
     """Ingest one or more (mode, label, offers) sources for one site.
 
@@ -563,7 +566,7 @@ def _run_sources(
     commit per batch so a late crash does not lose the run.
     """
     stats = IngestStats()
-    gate = _DetailGate(site_key)
+    gate = gate or _DetailGate(site_key)
     for mode, label, offers in sources:
         run_id = _start_run(site_key, mode, label)
         _note_run_meta(run_id, detail_adapters[0] if detail_adapters else None)
@@ -631,6 +634,7 @@ def crawl_site(
     fetch_details: bool = True,
     detail_limit: int | None = None,
     config: CrawlConfig | None = None,
+    gate: Optional[_DetailGate] = None,
 ) -> IngestStats:
     """Search one site for each keyword and ingest everything found."""
     cfg = config or load_crawl_config()
@@ -650,6 +654,7 @@ def crawl_site(
         stats = _run_sources(
             site_key, sources, detail_adapters=detail_adapters, cfg=cfg,
             fetch_details=fetch_details, detail_limit=detail_limit, batch_size=batch_size,
+            gate=gate,
         )
     finally:
         for a in detail_adapters:
@@ -718,20 +723,61 @@ def crawl_all(
     fetch_details: bool = True,
     detail_limit: int | None = None,
 ) -> dict[str, IngestStats]:
+    """Crawl every site for every keyword, one keyword at a time, longest waiting first.
+
+    A whole sweep takes hours. Site after site, an interruption would let the next sweep
+    begin with the same site again, and the last ones would never get a turn.
+    """
     cfg = load_crawl_config()
     keys = list(site_keys or cfg.enabled_sites())
+    stop_at = None if keywords else _crawl_deadline(cfg)
     out: dict[str, IngestStats] = {}
-    for key in keys:
-        log.info("=== crawling %s ===", key)
+    gates = {key: _DetailGate(key) for key in keys}
+    turns = _crawl_turns(keys, list(keywords or cfg.keywords))
+    for done, (key, keyword) in enumerate(turns):
+        if stop_at is not None and time.monotonic() >= stop_at:
+            log.info("crawl.max_hours is over: %s of %s searches done, the next crawl goes on "
+                     "with the others", done, len(turns))
+            break
+        log.info("=== crawling %s: %s ===", key, keyword)
         try:
-            out[key] = crawl_site(
-                key, keywords, max_pages=max_pages,
-                fetch_details=fetch_details, detail_limit=detail_limit, config=cfg,
+            stats = crawl_site(
+                key, [keyword], max_pages=max_pages, fetch_details=fetch_details,
+                detail_limit=detail_limit, config=cfg, gate=gates[key],
             )
         except Exception as e:
             log.error("site %s failed entirely: %s", key, e)
-            out[key] = IngestStats(errors=1)
+            stats = IngestStats(errors=1)
+        total = out.setdefault(key, IngestStats())
+        for field in ("seen", "new", "updated", "skipped", "errors"):
+            setattr(total, field, getattr(total, field) + getattr(stats, field))
     return out
+
+
+def _crawl_deadline(cfg: CrawlConfig) -> float | None:
+    """When a sweep starts no more searches, so that what follows it gets done. None is never."""
+    try:
+        hours = float(cfg.crawl("max_hours", 20))
+    except (TypeError, ValueError):
+        hours = 20.0
+    return time.monotonic() + hours * 3600 if hours > 0 else None
+
+
+def _crawl_turns(keys: list[str], keywords: list[str]) -> list[tuple[str, str]]:
+    """Every (site, keyword), never crawled first, then by when it was last begun.
+
+    Begun and not finished: a search that always breaks the crawl may not hold up the others.
+    """
+    with session_scope() as session:
+        begun = {
+            (site, query): _aware(at) for site, query, at in session.execute(
+                select(CrawlRun.site_key, CrawlRun.query, func.max(CrawlRun.started_at))
+                .where(CrawlRun.mode == "search", CrawlRun.site_key.in_(keys))
+                .group_by(CrawlRun.site_key, CrawlRun.query))
+        }
+    never = dt.datetime.min.replace(tzinfo=dt.timezone.utc)
+    turns = [(key, word) for word in keywords for key in keys]
+    return sorted(turns, key=lambda turn: begun.get(turn, never))
 
 
 # After this many refusals or dead connections in a row a site is left alone until the
@@ -948,11 +994,14 @@ def _reason(e: Exception) -> str:
     return f"{type(e).__name__}: {re.sub(r'https?://[^ ]+', '(address)', first)}"[:200]
 
 
-def deactivate_stale(days: int = 30) -> int:
+def deactivate_stale(days: int = 30, *, crawled: CrawlConfig | None = None) -> int:
     """Mark offers not seen in ``days`` as inactive and refresh their products.
 
     A site from Spider-Hub's feed is left out while the feed answers: its offers stay as
     long as the feed lists them, and the import retires the old ones itself.
+
+    With ``crawled`` only the sites that were searched for every keyword of that config in
+    those days lose offers. On the others nobody looked, so not seen says nothing.
     """
     cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
     with session_scope() as session:
@@ -960,6 +1009,10 @@ def deactivate_stale(days: int = 30) -> int:
             select(FeedSource).where(FeedSource.last_ok_at >= cutoff)).all()]
         old = (Offer.is_active.is_(True), Offer.last_seen < cutoff,
                Offer.site_id.not_in(select(Site.id).where(Site.key.in_(fed))))
+        if crawled is not None:
+            ours = select(Site.id).where(Site.key.in_(ADAPTERS))
+            looked = select(Site.id).where(Site.key.in_(_fully_crawled(session, crawled.keywords, cutoff)))
+            old += (or_(Offer.site_id.not_in(ours), Offer.site_id.in_(looked)),)
         stale = session.scalars(select(Offer).where(*old)).all()
         affected = {o.canonical_id for o in stale if o.canonical_id}
         session.execute(
@@ -972,6 +1025,77 @@ def deactivate_stale(days: int = 30) -> int:
         _rebuild_products(session, affected)
         recount_categories(session)
         return len(stale)
+
+
+def _fully_crawled(session: Session, keywords: Sequence[str], since: dt.datetime) -> list[str]:
+    """Sites where a search for every keyword finished since then, and that showed listings."""
+    done: dict[str, set[str]] = {}
+    seen: Counter[str] = Counter()
+    for site, query, offers in session.execute(
+        select(CrawlRun.site_key, CrawlRun.query, CrawlRun.offers_seen).where(
+            CrawlRun.mode == "search", CrawlRun.ok.is_(True), CrawlRun.finished_at >= since)
+    ):
+        done.setdefault(site, set()).add(query)
+        seen[site] += offers or 0
+    return [site for site, queries in done.items() if keywords and set(keywords) <= queries and seen[site]]
+
+
+def recheck_prices(site_key: str, prices: Sequence[float], *, dry_run: bool = False) -> dict[str, int]:
+    """Ask a site again about its offers with exactly these USD prices.
+
+    A shop's price for a first order, such as 0.99, was saved as the price of hundreds of
+    listings. One the shop does not know (any more) loses the price and stays: no price
+    is better than a false best price. After any other error the offer is left as it is.
+    """
+    cfg = load_crawl_config()
+    n = dict.fromkeys(("found", "updated", "cleared", "failed"), 0)
+    with session_scope() as session:
+        rows = session.execute(
+            select(Offer.id, Offer.url, Offer.site_product_id, Offer.currency)
+            .join(Site, Site.id == Offer.site_id)
+            .where(Site.key == site_key, Offer.is_active.is_(True),
+                   func.round(Offer.price_usd, 2).in_([round(p, 2) for p in prices]))
+        ).all()
+        n["found"] = len(rows)
+        if dry_run or not rows:
+            return n
+        ids = {pid: offer_id for offer_id, _, pid, _ in rows}
+        adapter = get_adapter(site_key, cfg)
+        ctx = IngestContext(session, cfg)
+        try:
+            for known, raw in adapter.refresh_many([
+                RawOffer(site_key=site_key, site_product_id=pid, url=url, title="", currency=currency)
+                for _, url, pid, currency in rows
+            ]):
+                offer = session.get(Offer, ids[known.site_product_id])
+                try:
+                    if isinstance(raw, NotListed):
+                        _clear_price(session, offer)
+                        n["cleared"] += 1
+                    elif isinstance(raw, Exception) or not _has_price(raw):
+                        n["failed"] += 1
+                    else:
+                        _keep_known(raw, offer)
+                        ingest_offer(ctx, raw, fetch_images=False)
+                        n["updated"] += 1
+                    session.commit()
+                except Exception as e:
+                    session.rollback()
+                    n["failed"] += 1
+                    log.warning("[%s] %s: %s", site_key, known.site_product_id, _reason(e))
+        finally:
+            ctx.close()
+            adapter.close()
+    return n
+
+
+def _clear_price(session: Session, offer: Offer) -> None:
+    offer.price_min = offer.price_max = offer.price_usd = offer.landed_cost_usd = None
+    offer.tiers.clear()
+    offer.variants.clear()
+    session.flush()
+    if offer.canonical_id:
+        _rebuild_products(session, [offer.canonical_id])
 
 
 # ------------------------------------------------------------------- internals

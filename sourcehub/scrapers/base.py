@@ -123,6 +123,10 @@ class RawOffer:
             self.specs.append(RawSpec(key, value[:1000], len(self.specs)))
 
 
+class NotListed(LookupError):
+    """The shop answered, and its answer does not have this listing."""
+
+
 class SiteAdapter(ABC):
     """Base class. Subclasses set ``key`` and implement ``search``/``fetch_detail``."""
 

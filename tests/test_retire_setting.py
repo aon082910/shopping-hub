@@ -26,7 +26,7 @@ from sqlalchemy import select  # noqa: E402
 
 from sourcehub import scheduler  # noqa: E402
 from sourcehub.config import CrawlConfig  # noqa: E402
-from sourcehub.db.models import Offer, Site  # noqa: E402
+from sourcehub.db.models import CrawlRun, Offer, Site  # noqa: E402
 from sourcehub.db.session import init_db, session_scope  # noqa: E402
 
 FAILS: list[str] = []
@@ -56,7 +56,7 @@ def left_after_crawl(crawl: dict) -> list[int]:
             s.add(Offer(site_id=site, site_product_id=str(age), url="https://x.test", title_raw="x",
                         last_seen=now - dt.timedelta(days=age)))
     LINES.clear()
-    scheduler.load_crawl_config = lambda: CrawlConfig({"crawl": crawl})
+    scheduler.load_crawl_config = lambda: CrawlConfig({"crawl": {"keywords": ["hub"], **crawl}})
     scheduler.job_full_crawl()
     with session_scope() as s:
         return sorted(int(i) for i in s.scalars(select(Offer.site_product_id).where(Offer.is_active.is_(True))))
@@ -64,6 +64,10 @@ def left_after_crawl(crawl: dict) -> list[int]:
 
 def main() -> int:
     init_db()
+    with session_scope() as s:  # only a shop that was crawled loses listings
+        now = dt.datetime.now(dt.timezone.utc)
+        s.add(CrawlRun(site_key="dhgate", mode="search", query="hub", ok=True, offers_seen=3,
+                       started_at=now, finished_at=now))
     logging.getLogger("sourcehub").addHandler(Log())
     logging.getLogger("sourcehub").setLevel(logging.INFO)
     scheduler.crawl_all = lambda: {}
