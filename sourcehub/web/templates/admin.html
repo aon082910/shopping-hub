@@ -106,7 +106,7 @@
       {% if feed.problem %}{{ feed.problem }}
       {% else %}
         {{ feed.url }} &middot; key set &middot;
-        {% if feed.checked %}checked {{ feed.checked.astimezone().strftime('%Y-%m-%d %H:%M') }}{% else %}not checked since the start{% endif %}
+        {% if feed.checked %}checked {{ feed.checked.strftime('%Y-%m-%d %H:%M') }}{% else %}not checked since the start{% endif %}
         {% if feed.error %}<br>{{ feed.error }}{% endif %}
       {% endif %}
     </span>

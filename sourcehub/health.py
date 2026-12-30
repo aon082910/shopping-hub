@@ -86,7 +86,7 @@ def _feed_health(session: Session, source: FeedSource, active: int) -> SiteHealt
         status, detail = "waiting", "no saved run in Spider-Hub yet"
     else:
         status = "ok"
-        detail = f"from Spider-Hub, collected {dt.datetime.fromtimestamp(source.saved):%Y-%m-%d %H:%M}"
+        detail = f"from Spider-Hub, collected {dt.datetime.fromtimestamp(source.saved, dt.timezone.utc):%Y-%m-%d %H:%M}"
         if source.no_price:
             detail += f", {source.no_price} without a price"
     return SiteHealth(source.site_key, source.name, status, 0, 0.0, 0.0, 0, None, active, detail,
