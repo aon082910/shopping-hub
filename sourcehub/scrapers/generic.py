@@ -19,6 +19,7 @@ from typing import Iterator, Optional, Type
 from ..config import CrawlConfig
 from ..extract.cascade import extract
 from ..extract.recipe import Recipe, RecipeError, load_recipe
+from ..util.http import refuse_non_page
 from ..util.money import parse_price
 from ..util.text import clean, normalize_gtin
 from .base import RawOffer, RawTier, SiteAdapter
@@ -367,6 +368,7 @@ class RecipeAdapter(SiteAdapter):
             return offer
         try:
             body = self._fetch_detail(recipe, offer.url)
+            refuse_non_page(body)
         except Exception as e:
             log.debug("[%s] detail failed for %s: %s", self.key, offer.site_product_id, e)
             raise

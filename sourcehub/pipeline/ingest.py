@@ -20,6 +20,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import re
+import threading
 from collections import Counter
 from dataclasses import dataclass
 from typing import Iterable, Optional, Sequence
@@ -439,8 +440,31 @@ def _batched(iterable, size: int):
 # ------------------------------------------------------------ detail concurrency
 
 
+class _DetailGate:
+    """Closes after ``REFRESH_GIVE_UP`` blocked product pages in a row, for the rest of a crawl.
+
+    The listings are saved all the same. Asking on costs seconds per listing, in a browser,
+    and deepens the block.
+    """
+
+    def __init__(self, site_key: str):
+        self.site_key, self.in_a_row, self.closed = site_key, 0, False
+        self._lock = threading.Lock()
+
+    def note(self, error: Optional[Exception]) -> None:
+        with self._lock:
+            if error is None:
+                self.in_a_row = 0
+            elif _site_trouble(error):
+                self.in_a_row += 1
+                if self.in_a_row >= REFRESH_GIVE_UP and not self.closed:
+                    self.closed = True
+                    log.warning("[%s] product pages are not opened for the rest of this crawl: "
+                                "%s failed in a row (%s)", self.site_key, self.in_a_row, _reason(error))
+
+
 def _fetch_details_parallel(
-    adapters: list[SiteAdapter], jobs: list[RawOffer]
+    adapters: list[SiteAdapter], jobs: list[RawOffer], gate: Optional[_DetailGate] = None
 ) -> list[RawOffer]:
     """Fetch product pages for a batch of offers concurrently.
 
@@ -463,12 +487,12 @@ def _fetch_details_parallel(
     if not jobs:
         return []
     if len(adapters) == 1:
-        return [_safe_detail(adapters[0], job) for job in jobs]
+        return [_safe_detail(adapters[0], job, gate) for job in jobs]
 
     out: list[RawOffer] = []
     with ThreadPoolExecutor(max_workers=len(adapters)) as pool:
         futures = {
-            pool.submit(_safe_detail, adapters[i % len(adapters)], job): job
+            pool.submit(_safe_detail, adapters[i % len(adapters)], job, gate): job
             for i, job in enumerate(jobs)
         }
         for future in as_completed(futures):
@@ -480,10 +504,17 @@ def _fetch_details_parallel(
     return out
 
 
-def _safe_detail(adapter: SiteAdapter, raw: RawOffer) -> RawOffer:
+def _safe_detail(adapter: SiteAdapter, raw: RawOffer, gate: Optional[_DetailGate] = None) -> RawOffer:
+    if gate is not None and gate.closed:
+        return raw
     try:
-        return adapter.fetch_detail(raw)
+        full = adapter.fetch_detail(raw)
+        if gate is not None:
+            gate.note(None)
+        return full
     except Exception as e:
+        if gate is not None:
+            gate.note(e)
         log.debug("[%s] detail failed for %s: %s", raw.site_key, raw.site_product_id, e)
         return raw
 
@@ -531,6 +562,7 @@ def _run_sources(
     commit per batch so a late crash does not lose the run.
     """
     stats = IngestStats()
+    gate = _DetailGate(site_key)
     for mode, label, offers in sources:
         run_id = _start_run(site_key, mode, label)
         _note_run_meta(run_id, detail_adapters[0] if detail_adapters else None)
@@ -549,6 +581,7 @@ def _run_sources(
                         for raw in batch:
                             wants = (
                                 fetch_details
+                                and not gate.closed
                                 and (detail_limit is None or details_done < detail_limit)
                                 and _needs_detail(session, ctx, raw)
                             )
@@ -558,7 +591,7 @@ def _run_sources(
                             else:
                                 passthrough.append(raw)
 
-                        enriched = _fetch_details_parallel(detail_adapters, to_fetch)
+                        enriched = _fetch_details_parallel(detail_adapters, to_fetch, gate)
 
                         for raw in enriched + passthrough:
                             try:

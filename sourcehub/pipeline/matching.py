@@ -53,6 +53,7 @@ from ..util.text import (
     normalize_spec_key,
     normalize_title,
     title_tokens,
+    variants_conflict,
 )
 from .images import is_placeholder, phash_similarity
 
@@ -142,7 +143,10 @@ class MatchEngine:
                     func.lower(CanonicalProduct.brand) == offer.brand.lower(),
                 )
             )
-            if hit and hit.id not in blocked:
+            # Sellers give the N4 and the N4 Pro one part number.
+            if hit and hit.id not in blocked and not variants_conflict(
+                offer.title_en or offer.title_raw, hit.title_en
+            ):
                 return MatchResult(
                     hit, self.weights["mpn"], "brand_mpn",
                     {"mpn": offer.mpn, "brand": offer.brand},
@@ -420,7 +424,7 @@ class MatchEngine:
         product_codes = set(extract_model_codes(product.title_en)) | set(
             extract_model_codes(product.model)
         )
-        if codes_conflict(offer_codes, product_codes):
+        if codes_conflict(offer_codes, product_codes) or variants_conflict(offer_title, product.title_en):
             signals["code_conflict"] = True
 
         # --- image ---
@@ -705,9 +709,6 @@ def split_placeholder_matches(session: Session, config: CrawlConfig | None = Non
     and joins any two with loosely similar titles. The picture records are removed, so a
     second run finds nothing. What a person joined, or an identifier, is left alone.
     """
-    from ..db.search import index_product
-    from .categories import Categorizer
-
     bad = [
         img for img in session.scalars(
             select(Image).where(or_(*(
@@ -744,6 +745,41 @@ def split_placeholder_matches(session: Session, config: CrawlConfig | None = Non
         session.delete(review)
 
     loose = [o for o in offers if o.match_method == "weighted" and o.canonical_id is not None]
+    counts["offers"] = len(loose)
+    counts["products"] = len({o.canonical_id for o in loose})
+    counts["split"] = _match_again(session, loose, config)
+    return counts
+
+
+def split_close_models(session: Session, config: CrawlConfig | None = None) -> dict[str, int]:
+    """Take a K2 off the page of the K2 Pro, for merges from before the matcher told them apart."""
+    rows = session.execute(
+        select(Offer, CanonicalProduct.title_en)
+        .join(CanonicalProduct, CanonicalProduct.id == Offer.canonical_id)
+        .where(Offer.is_active.is_(True), CanonicalProduct.offer_count > 1,
+               Offer.match_method.in_(("weighted", "brand_mpn")))
+        .order_by(Offer.id)
+    ).all()
+    # Compared with the listing the product began with. The product's own title is picked from
+    # all its listings, so it can be the one of the listing that does not belong there.
+    first = {
+        cid: title_en or title_raw for cid, title_en, title_raw in session.execute(
+            select(Offer.canonical_id, Offer.title_en, Offer.title_raw).where(
+                Offer.match_method == "new", Offer.is_active.is_(True),
+                Offer.canonical_id.in_({o.canonical_id for o, _ in rows}))
+        )
+    }
+    loose = [o for o, title in rows
+             if variants_conflict(o.title_en or o.title_raw, first.get(o.canonical_id, title))]
+    return {"offers": len(loose), "products": len({o.canonical_id for o in loose}),
+            "split": _match_again(session, loose, config)}
+
+
+def _match_again(session: Session, loose: list[Offer], config: CrawlConfig | None) -> int:
+    """Take offers off their products and match them anew. Returns how many ended elsewhere."""
+    from ..db.search import index_product
+    from .categories import Categorizer
+
     home = {o.id: o.canonical_id for o in loose}
     for offer in loose:
         offer.canonical_id = None
@@ -751,8 +787,10 @@ def split_placeholder_matches(session: Session, config: CrawlConfig | None = Non
 
     # A product keeps the first brand, model and so on that it was given, here possibly by
     # an offer that has just left. Clear them; the rebuild takes them from who is left.
-    left = [products[i] for i in dict.fromkeys(home.values()) if i in products]
-    for product in left:
+    for product_id in dict.fromkeys(home.values()):
+        product = session.get(CanonicalProduct, product_id)
+        if product is None:
+            continue
         product.brand = product.model = product.mpn = product.gtin = None
         product.description_en = None
         rebuild_product(session, product)
@@ -774,10 +812,7 @@ def split_placeholder_matches(session: Session, config: CrawlConfig | None = Non
         session.flush()
         index_product(session, product)
 
-    counts["offers"] = len(loose)
-    counts["products"] = len(left)
-    counts["split"] = sum(o.canonical_id != home[o.id] for o in loose)
-    return counts
+    return sum(o.canonical_id != home[o.id] for o in loose)
 
 
 # ------------------------------------------------------------ product rollups
