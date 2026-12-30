@@ -17,6 +17,9 @@ Once an hour, or on "Import now":
 * An item leaves when the feed marks it gone, or when no run has found it for
   ``MAX_AGE_DAYS``. Shops collected by search words never mark anything gone. An item is
   never removed because Spider-Hub does not answer.
+* A shop can be crawled here too. As long as it is, a listing that the crawl has is left
+  out of the import and counted. Once the shop is turned off here, the import takes such
+  offers over, so product, price history and pictures go on.
 
 The key goes into a header and nowhere else. Error texts are our own, because a text from
 the HTTP library can repeat what was sent.
@@ -27,17 +30,21 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import math
+import re
 import threading
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Optional
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings, load_crawl_config
-from ..db.models import CanonicalProduct, FeedSource, Offer, OfferSpec, Site
+from ..db.models import (
+    CanonicalProduct, FeedSource, Image, Offer, OfferSpec, OfferVariant, PriceTier, Site,
+)
 from ..db.search import index_product
 from ..db.session import session_scope
 from ..scrapers.base import RawOffer
@@ -46,6 +53,7 @@ from .categories import recount_categories
 from .ingest import (
     IngestContext, IngestStats, _finish_run, _recount_suppliers, _start_run, ingest_offer,
 )
+from .images import _upgrade_url
 from .matching import rebuild_product
 
 log = logging.getLogger(__name__)
@@ -53,6 +61,7 @@ log = logging.getLogger(__name__)
 MAX_AGE_DAYS = 30
 PAGE_SIZE = 500
 TRIES = 3
+BATCH = 20  # Pictures of so many products are downloaded at a time.
 TRANSPORT: Optional[httpx.BaseTransport] = None  # Tests put a fake Spider-Hub here.
 
 _lock = threading.Lock()
@@ -188,7 +197,22 @@ def _price(product: dict) -> tuple[Optional[float], Optional[str]]:
     return (float(price), currency) if usable else (None, None)
 
 
-def _raw_offer(product: dict, site_key: str, home: str, known: Optional[Offer]) -> Optional[RawOffer]:
+# What a shop's fields are called in the feed, and here.
+_FIELDS = {"brand": "brand", "part_number": "mpn", "barcode": "gtin", "category": "raw_category_path",
+           "description": "description_raw", "other": "specs"}
+
+
+def _collected(products: list[dict]) -> set[str]:
+    """The fields that are collected of this shop at all: any product has them."""
+    return {name for name in _FIELDS if any(product.get(name) for product in products)}
+
+
+def _taken_over(offer: Optional[Offer]) -> bool:
+    return bool(offer is not None and (offer.raw_payload or {}).get("taken_over"))
+
+
+def _raw_offer(product: dict, site_key: str, home: str, known: Optional[Offer],
+               collected: set[str]) -> Optional[RawOffer]:
     title = _text(product.get("title")) or (known.title_raw if known else None)
     if not title:
         return None
@@ -208,17 +232,30 @@ def _raw_offer(product: dict, site_key: str, home: str, known: Optional[Offer]) 
     )
     for name, value in (product.get("other") or {}).items():
         raw.add_spec(name, _text(value) or "")
+    if known is not None:
+        # The feed has no place for these, so it cannot say that they are gone.
+        for name in ("moq", "moq_unit", "lead_time_days", "shipping_free", "shipping_from", "seller_name", "seller_url",
+                     "seller_years", "is_verified_supplier", "rating", "review_count", "orders_count"):
+            setattr(raw, name, getattr(known, name))
+        raw.shipping_note, raw.fees_note = known.shipping_note_raw, known.fees_note_raw
+    if _taken_over(known):
+        raw.raw["taken_over"] = known.raw_payload["taken_over"]
+        raw.model = known.model
+        for name in {"brand", "part_number", "barcode"} - collected:
+            setattr(raw, _FIELDS[name], getattr(known, _FIELDS[name]))
     return raw
 
 
-def _forget_removed(session: Session, offer: Offer, raw: RawOffer) -> None:
+def _forget_removed(session: Session, offer: Offer, raw: RawOffer, collected: set[str]) -> None:
     """The ingest keeps an old text when a listing has none, because a search card often leaves it out.
-    The feed is always complete, so what it does not have is not there any more."""
-    if not raw.description:
+    The feed is always complete, so what it does not have is not there any more. Except what our own crawl
+    found before the feed took over, when the feed does not collect that field of any product."""
+    keep = set(_FIELDS) - collected if _taken_over(offer) else set()
+    if not raw.description and "description" not in keep:
         offer.description_raw = offer.description_en = None
-    if not raw.category_path:
+    if not raw.category_path and "category" not in keep:
         offer.raw_category_path = None
-    if not raw.specs:
+    if not raw.specs and "other" not in keep:
         session.execute(OfferSpec.__table__.delete().where(OfferSpec.offer_id == offer.id))
 
 
@@ -234,32 +271,80 @@ def _retire(session: Session, offers: list[Offer]) -> None:
             index_product(session, product)
 
 
-def _save(site_key: str, home: str, products: list[dict], oldest: dt.datetime) -> tuple[IngestStats, int]:
-    """Save a full list. Returns the counts and how many offers have no usable price."""
-    stats, no_price = IngestStats(), 0
+def _known(session: Session, site_id: int, product: dict) -> Optional[Offer]:
+    return session.scalar(select(Offer).where(
+        Offer.site_id == site_id, Offer.site_product_id == str(product.get("id"))))
+
+
+def _load_pictures(ctx: IngestContext, site_id: int, twins: "_Twins", products: list[dict]) -> None:
+    """Download what is missing before the writes begin, because nothing else can write during one."""
+    session, wanted = ctx.session, {}
+    for product in products:
+        url = _upgrade_url(_web(product.get("picture")))
+        if not url or product.get("gone"):
+            continue
+        offer = _known(session, site_id, product) or twins.find(product)
+        if offer is not None and (twins.wait(offer) or session.scalar(
+                select(Image.id).where(Image.offer_id == offer.id, Image.src_url == url).limit(1))):
+            continue
+        wanted[url] = _web(product.get("url"))
+    session.commit()
+    ctx.images.prefetch(wanted)
+
+
+def _take_over(session: Session, offer: Offer, site_id: int, product: dict) -> None:
+    """Make an offer of our own crawl the feed's. Its product, history and pictures stay with it."""
+    offer.raw_payload = {"taken_over": offer.site.key}
+    offer.site_id, offer.site_product_id = site_id, str(product["id"])
+    # The feed has one price. Old prices per quantity or variant would win over it.
+    for table in (PriceTier, OfferVariant):
+        session.execute(table.__table__.delete().where(table.offer_id == offer.id))
+    offer.variant_count = 0
+    session.flush()
+    session.expire(offer, ["site", "tiers", "variants"])
+
+
+def _save(site_key: str, home: str, products: list[dict], oldest: dt.datetime) -> tuple[IngestStats, int, int]:
+    """Save a full list. Returns the counts, how many offers have no usable price, and how many listings
+    wait because our own crawl has them."""
+    stats, no_price, waiting = IngestStats(), 0, 0
+    collected = _collected(products)
     with session_scope() as session:
         ctx = IngestContext(session, load_crawl_config())
         site_id = ctx.site(site_key).id
+        twins = _Twins(session, home, products)
         try:
-            for product in products:
+            for n, product in enumerate(products):
+                if n % BATCH == 0:
+                    _load_pictures(ctx, site_id, twins, products[n:n + BATCH])
                 stats.seen += 1
                 try:
-                    known = session.scalar(select(Offer).where(
-                        Offer.site_id == site_id, Offer.site_product_id == str(product["id"])))
+                    known, twin = _known(session, site_id, product), twins.find(product)
                     if product.get("gone") or _time(product.get("last_seen")) < oldest:
-                        if known is not None and known.is_active:
-                            _retire(session, [known])
+                        leaving = [known] if known is not None and known.is_active else []
+                        if twin is not None and twin.is_active and not twins.crawled \
+                                and twin.last_seen <= _time(product.get("gone") or product.get("last_seen")):
+                            leaving.append(twin)
+                        if leaving:
+                            _retire(session, leaving)
                             session.commit()
                         continue
-                    raw = _raw_offer(product, site_key, home, known)
+                    if twin is not None and known is None:
+                        if twins.wait(twin):
+                            waiting += 1
+                            continue
+                        _take_over(session, twin, site_id, product)
+                        known = twin
+                    elif twin is not None and twin.is_active and not twins.crawled:
+                        _retire(session, [twin])  # The shop was turned on here again for a while.
+                    raw = _raw_offer(product, site_key, home, known, collected)
                     if raw is None:
                         stats.skipped += 1
                         continue
                     if known is not None:
-                        _forget_removed(session, known, raw)
+                        _forget_removed(session, known, raw, collected)
                     ingest_offer(ctx, raw)
-                    # One at a time: a picture is downloaded inside the write, and nothing
-                    # else can write to the database until the commit.
+                    # One at a time: nothing else can write to the database until the commit.
                     session.commit()
                     no_price += raw.price_min is None
                     if known is None:
@@ -277,7 +362,7 @@ def _save(site_key: str, home: str, products: list[dict], oldest: dt.datetime) -
             _recount_suppliers(session)
         finally:
             ctx.close()
-    return stats, no_price
+    return stats, no_price, waiting
 
 
 # --------------------------------------------------------------------- import
@@ -302,8 +387,12 @@ def _import_site(client: httpx.Client, listed: dict) -> bool:
                 site = Site(key=source.site_key)
                 session.add(site)
             site.name, site.base_url = name, home[:255]
+        own, crawled = _own_site(session, home)
+        if own is not None and listed.get("run") is not None:
+            site.needs_agent, site.is_wholesale, site.is_baseline = own.needs_agent, own.is_wholesale, own.is_baseline
+        take_over = bool(source.waiting) and not crawled
         current = (source.run, source.saved, source.mapping) == _mark(listed)
-        if listed.get("run") is None or (current and not silent and not source.failed):
+        if listed.get("run") is None or (current and not silent and not source.failed and not take_over):
             source.last_ok_at, source.error = now, None
             return False
         site_key = source.site_key
@@ -311,18 +400,18 @@ def _import_site(client: httpx.Client, listed: dict) -> bool:
     mark, products = _read_all(client, feed_id)
     run_id = _start_run(site_key, "feed", f"Spider-Hub run {mark[0]}")
     try:
-        stats, no_price = _save(site_key, home, products, _time(mark[1]) - dt.timedelta(days=MAX_AGE_DAYS))
+        stats, no_price, waiting = _save(site_key, home, products, _time(mark[1]) - dt.timedelta(days=MAX_AGE_DAYS))
     except Exception as e:
         log.error("[%s] import failed: %s", site_key, type(e).__name__)
         _finish_run(run_id, False, IngestStats(), "The products could not be saved.")
         raise FeedError("The products could not be saved. The next check tries again.") from None
     _finish_run(run_id, not stats.errors, stats, f"{stats.errors} products could not be saved." if stats.errors else None)
-    log.info("[%s] %s: %s, without a price: %s", site_key, name, stats, no_price)
+    log.info("[%s] %s: %s, without a price: %s, waiting: %s", site_key, name, stats, no_price, waiting)
     with session_scope() as session:
         source = session.scalar(select(FeedSource).where(FeedSource.feed_id == feed_id))
         source.run, source.saved, source.mapping = mark
         source.last_ok_at, source.error = dt.datetime.now(dt.timezone.utc), None
-        source.no_price, source.failed = no_price, stats.errors
+        source.no_price, source.failed, source.waiting = no_price, stats.errors, waiting
     return True
 
 
@@ -409,13 +498,72 @@ def _shop_word(url: str) -> Optional[str]:
     return parts[-3 if short else -2]
 
 
-def also_crawled(session: Session, url: str) -> Optional[str]:
-    """The name of a site that this app crawls itself and that is the same shop."""
+def _own_site(session: Session, url: str) -> tuple[Optional[Site], bool]:
+    """The site here that is the same shop, and whether this app crawls it."""
     word = _shop_word(url)
     if word is None:
-        return None
+        return None, False
     cfg = load_crawl_config()
-    for site in session.scalars(select(Site).where(Site.key.in_(ADAPTERS))).all():
-        if _shop_word(site.base_url) == word and cfg.site(site.key).get("enabled", True):
-            return site.name
-    return None
+    same = [site for site in session.scalars(select(Site).where(Site.key.in_(ADAPTERS)).order_by(Site.id))
+            if _shop_word(site.base_url) == word]
+    crawled = [site for site in same if cfg.site(site.key).get("enabled", True)]
+    return (crawled or same or [None])[0], bool(crawled)
+
+
+def also_crawled(session: Session, url: str) -> Optional[str]:
+    """The name of a site that this app crawls itself and that is the same shop."""
+    site, crawled = _own_site(session, url)
+    return site.name if crawled else None
+
+
+def _listing_keys(url: Optional[str], number: Optional[str] = None) -> set[str]:
+    """What tells a listing apart in its address: the path, and the shop's number at its end.
+
+    Country, language and title change the path but not the number. With ``number``, the id our own crawl
+    uses, digits count only when that id ends with them: others are part of a title.
+    """
+    try:
+        path = unquote(urlsplit(url or "").path).strip("/").lower()
+    except ValueError:
+        return set()
+    if not path:
+        return set()
+    keys = {"path " + path}
+    digits = re.findall(r"\d{6,}", path.rsplit("/", 1)[-1])
+    if digits and (number is None or number.endswith(digits[-1])):
+        n = int(digits[-1])
+        if _shop_word(url) == "aliexpress" and 2**51 < n < 2**52:
+            n -= 2**51  # For visitors from the US AliExpress adds this to every number.
+        keys.add(f"number {n}")
+    return keys
+
+
+class _Twins:
+    """Finds the offer of our own crawl that is the same listing as a product of the feed.
+
+    An address that fits two listings, here or in the feed, is not used: then the product is a new offer.
+    """
+
+    def __init__(self, session: Session, home: str, products: list[dict]):
+        self.session = session
+        own, self.crawled = _own_site(session, home)
+        self._here: dict[str, Optional[int]] = {}
+        self._feed = Counter(k for p in products if not p.get("gone") for k in _listing_keys(_web(p.get("url"))))
+        self._site_id = own.id if own is not None else None
+        if own is None:
+            return
+        for offer_id, url, number in session.execute(
+                select(Offer.id, Offer.url, Offer.site_product_id).where(Offer.site_id == own.id)):
+            for key in _listing_keys(url, number):
+                self._here[key] = None if key in self._here else offer_id
+
+    def find(self, product: dict) -> Optional[Offer]:
+        if self._site_id is None:
+            return None
+        allowed = 0 if product.get("gone") else 1
+        ids = {self._here.get(key) for key in _listing_keys(_web(product.get("url"))) if self._feed[key] <= allowed} - {None}
+        offer = self.session.get(Offer, ids.pop()) if len(ids) == 1 else None
+        return offer if offer is not None and offer.site_id == self._site_id else None  # Not one that moved already.
+
+    def wait(self, offer: Offer) -> bool:
+        return self.crawled and offer.is_active and offer.site_id == self._site_id

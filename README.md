@@ -87,7 +87,8 @@ Good to know:
 - Each shop becomes a site with the name it has in Spider-Hub. Price watches are checked right after an import.
 - A price that Spider-Hub could not read for certain, or one without a currency, stays empty. Set the shop's currency in Spider-Hub.
 - A product leaves when Spider-Hub marks it as gone, or when no run has found it for 30 days. Nothing is removed because Spider-Hub does not answer; only after 30 days without contact do its products go, like those of any other site.
-- If a shop is also crawled here, every product shows twice. Admin warns about it.
+- A shop that is crawled here too can move to Spider-Hub. While it is still crawled here, products that are here already are left out of the import, and Admin shows how many wait. Set `enabled: false` for the shop in `config.yaml`: the next check moves its offers over, with product, price history and pictures.
+- Seller, minimum order and rating stay as this app found them, because the feed does not have them. Do not turn the shop's own crawl on again after the move, or its products show twice.
 
 ## Exporting for another app
 

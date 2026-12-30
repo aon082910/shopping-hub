@@ -64,7 +64,7 @@
           {% if s and s.needs_agent %}<span class="tag tag-warn">agent needed</span>{% endif %}
           {% if r.also_crawled %}<span class="tag tag-warn">also crawled here</span>{% endif %}
           <div class="small muted">{{ r.detail }}</div>
-          {% if r.also_crawled %}<div class="small muted">Same shop as {{ r.also_crawled }}: every product shows twice. Untick it in Spider-Hub, or turn {{ r.also_crawled }} off here.</div>{% endif %}</td>
+          {% if r.also_crawled %}<div class="small muted">Same shop as {{ r.also_crawled }}. Products that {{ r.also_crawled }} has already are not taken from Spider-Hub. Turn {{ r.also_crawled }} off here, and the next hourly check moves them over with their price history.</div>{% endif %}</td>
         <td>
           {% if r.status in ('broken', 'drifted', 'blocked', 'degraded', 'failed', 'not in feed') %}<span class="tag tag-warn">{{ r.status }}</span>
           {% else %}{{ r.status }}{% endif %}

@@ -429,8 +429,9 @@ class MatchEngine:
 
         # --- image ---
         img_score = 0.0
+        product_phashes = self._product_phashes(product) if offer_phashes else []
         for a in offer_phashes:
-            for b in self._product_phashes(product):
+            for b in product_phashes:
                 img_score = max(img_score, phash_similarity(a, b, self.max_phash_distance))
                 if img_score >= 0.99:
                     break
@@ -463,7 +464,7 @@ class MatchEngine:
         # no information" and "we have contrary information".
         w = self.weights
         parts: list[tuple[float, float]] = []
-        if offer_phashes and self._product_phashes(product):
+        if product_phashes:
             parts.append((img_score, w["image_phash"]))
         if offer_tokens and product_tokens:
             parts.append((title_score, w["title"]))
@@ -512,16 +513,16 @@ class MatchEngine:
         return [r for r in rows if r]
 
     def _product_phashes(self, product: CanonicalProduct) -> list[str]:
-        rows = self.session.execute(
-            select(Image.phash)
-            .join(Offer, Offer.id == Image.offer_id, isouter=True)
-            .where(
-                or_(Image.canonical_id == product.id, Offer.canonical_id == product.id),
-                Image.phash.is_not(None),
-            )
-            .limit(12)
-        ).all()
-        return [r[0] for r in rows if r[0]]
+        # Two queries, because one with "or" over both tables reads every picture there is.
+        # Sorted here: with "order by id limit 12" SQLite may do the same again.
+        wanted = select(Image.id, Image.phash).where(Image.phash.is_not(None))
+        rows = {
+            *self.session.execute(wanted.where(Image.canonical_id == product.id)).tuples(),
+            *self.session.execute(
+                wanted.join(Offer, Offer.id == Image.offer_id).where(Offer.canonical_id == product.id)
+            ).tuples(),
+        }
+        return [phash for _, phash in sorted(rows)[:12] if phash]
 
 
 # ---------------------------------------------------------------- band indexing
