@@ -47,20 +47,31 @@ def _parse_ip(text: str) -> IPAddress | None:
         return None
 
 
-def _header(headers: Headers, name: str) -> str:
-    """First value of a header, matched without regard to case; "" if missing."""
+def _header_lines(headers: Headers, name: str) -> list[str]:
+    """The value of every line of a header, in order, matched without regard to case."""
     if headers is None:
-        return ""
+        return []
     items = headers.items() if hasattr(headers, "items") else headers
     want = name.lower()
+    lines = []
     for k, v in items:
         if isinstance(k, bytes):  # ASGI raw headers
             k = k.decode("latin-1")
         if k.lower() == want:
             if isinstance(v, bytes):
                 v = v.decode("latin-1")
-            return str(v)
-    return ""
+            lines.append(str(v))
+    return lines
+
+
+def _header(headers: Headers, name: str) -> str:
+    """First value of a header; "" if missing."""
+    return next(iter(_header_lines(headers, name)), "")
+
+
+def _forwarded(headers: Headers) -> bool:
+    """True if any line of a forwarding header has a value. An empty line above it hides nothing."""
+    return any(line != "" for name in FORWARDING_HEADERS for line in _header_lines(headers, name))
 
 
 def peer_ip(remote_addr: str) -> str:
@@ -123,13 +134,12 @@ class Proxies:
         """Return (client address, is local) for a request (S-NET-3, S-NET-4, S-NET-6)."""
         peer = peer_ip(remote_addr)
         if not self.trusted(peer):
-            for name in FORWARDING_HEADERS:
-                if _header(headers, name) != "":
-                    return peer, False  # forwarded by something we do not trust: never local
-            return peer, _is_local(peer)
+            # Forwarded by something we do not trust: never local.
+            return peer, not _forwarded(headers) and _is_local(peer)
         client = peer
         found = False  # the walk reached an entry that is not a trusted proxy: the real client
-        for part in reversed(_header(headers, "X-Forwarded-For").split(",")):
+        # A proxy may add its own X-Forwarded-For line below one from the client: all lines are one list.
+        for part in reversed(",".join(_header_lines(headers, "X-Forwarded-For")).split(",")):
             a = _parse_ip(part.strip())
             if a is None:
                 break  # broken header: stop at the last good hop
@@ -137,13 +147,11 @@ class Proxies:
             if not self.trusted(client):
                 found = True
                 break
-        if not found:
+        if not found and _forwarded(headers):
             # S-NET-6 (1.0.2): a trusted proxy forwarded the request, but X-Forwarded-For is missing,
             # broken or names only trusted proxies, so the real client is unknown: never local.
             # A trusted peer with no forwarding header at all is the proxy's own request.
-            for name in FORWARDING_HEADERS:
-                if _header(headers, name) != "":
-                    return client, False
+            return client, False
         return client, _is_local(client)
 
     def is_https(self, remote_addr: str, headers: Headers, tls: bool = False) -> bool:
@@ -154,11 +162,14 @@ class Proxies:
         return self.trusted(peer_ip(remote_addr)) and _header(headers, "X-Forwarded-Proto").strip().lower() == "https"
 
     def proxy_user(self, remote_addr: str, headers: Headers, header: str) -> str:
-        """Username from the proxy sign-in header (S-PROXY-1). Empty unless header is set and the
-        peer is a trusted proxy. The app must still check that the user exists and is active (S-PROXY-2)."""
+        """Username from the proxy sign-in header (S-PROXY-1). Empty unless header is set, the
+        peer is a trusted proxy and the header appears exactly once: of two lines, one may come from the
+        client. A WSGI server (Flask, Django) joins repeated lines with a comma before this sees them, so there
+        the result is a name like "a,b". The app must still check that the user exists and is active (S-PROXY-2)."""
         if not header or not self.trusted(peer_ip(remote_addr)):
             return ""
-        return _header(headers, header).strip()
+        names = _header_lines(headers, header)
+        return names[0].strip() if len(names) == 1 else ""
 
     def check_origin(self, method: str, host: str, remote_addr: str, headers: Headers,
                      allowed: Iterable[str] = ()) -> bool:

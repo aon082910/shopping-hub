@@ -9,7 +9,7 @@ at rest, needs `cryptography`), sso.py (the HTTP side of single sign-on, standar
 one_account.py (the whole flow for an app with one account).
 """
 
-from .limit import Limiter, limit_key
+from .limit import Attempt, Limiter, limit_key
 from .net import FORWARDING_HEADERS, MACHINE_HEADERS, Proxies, is_machine, peer_ip
 from .passwords import (
     ARGON_MEMORY,
@@ -56,7 +56,7 @@ from .oidc import (
     subject_key,
 )
 
-SPEC_VERSION = "2.1.0"
+SPEC_VERSION = "2.2.0"
 
 __all__ = [
     "ARGON_MEMORY", "ARGON_THREADS", "ARGON_TIME", "CROCKFORD", "FORWARDING_HEADERS", "Limiter",
@@ -72,4 +72,6 @@ __all__ = [
     "subject_key", "totp_code", "totp_step", "totp_uri", "totp_verify", "use_backup_code",
     # 2.0.1
     "id_token_from", "sso_needs_second_step",
+    # 2.2
+    "Attempt",
 ]

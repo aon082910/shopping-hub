@@ -24,12 +24,14 @@ import datetime as dt
 import logging
 import os
 import sys
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterator, Optional
 
 from sqlalchemy import delete, func, select, update
 
 from .aon_signin import (
+    Attempt,
     SESSION_MAX_AGE,
     Limiter,
     SetupBusyError,
@@ -151,6 +153,17 @@ class _UserStore:
 # ---------------------------------------------------------------- the service
 
 
+@contextmanager
+def given_back_on_error(attempt: Attempt) -> Iterator[None]:
+    """For the check of a password or code. An exception in it is no answer about them, so the counted try is taken
+    back (S-RATE-5)."""
+    try:
+        yield
+    except Exception:
+        attempt.give_back()
+        raise
+
+
 class Auth:
     """First login, sign-in and sessions. One per process; safe for use from several threads."""
 
@@ -222,7 +235,8 @@ class Auth:
         in the limiter, never a refused password or a busy claim."""
         name = self.account_name()
         key = limit_key(client, name)
-        if self.limiter.blocked(key):
+        attempt = self.limiter.attempt(key)
+        if attempt is None:
             log.warning("First login refused: user=%r client=%s reason=too many failures", name, client)
             return 429, "Too many tries. Wait 15 minutes.", None
         saved: dict[str, int] = {}
@@ -246,13 +260,13 @@ class Auth:
                 saved["id"] = u.id
 
         try:
-            claimed = self.setup.use(code, save)
+            with given_back_on_error(attempt):
+                claimed = self.setup.use(code, save)
         except SetupBusyError:
             return 409, "Another first login is running. Try again in a moment.", None
         except ClaimError as e:
             return 400, str(e), None
         if not claimed:
-            self.limiter.fail(key)
             log.warning("First login failed: user=%r client=%s reason=wrong setup code", name, client)
             return 400, "The setup code is wrong. Check the Shopping Hub log for the current code.", None
         self.limiter.success(key)
@@ -260,14 +274,19 @@ class Auth:
         return 200, None, saved.get("id")
 
     # ---- sign-in -----------------------------------------------------------
-    def check_login(self, client: str, username: str, password: str) -> tuple[str, Optional[int]]:
-        """Returns (OK | WRONG | BLOCKED, user id). Re-hashes older hashes (S-PASS-3)."""
+    def check_login(self, client: str, username: str,
+                    password: str) -> tuple[str, Optional[int], Optional[Attempt]]:
+        """Returns (OK | STEP | WRONG | BLOCKED, user id, the counted try). The try is counted before the
+        slow check (S-RATE-5). Re-hashes older hashes (S-PASS-3). STEP: call
+        self.two.begin_step(client, counted=True) next, and give the try back when it answers BUSY."""
         name = username.strip()
         key = limit_key(client, name)
-        if self.limiter.blocked(key):
+        attempt = self.limiter.attempt(key)
+        if attempt is None:
             log.warning("Sign-in refused: user=%r client=%s reason=too many failures", name, client)
-            return BLOCKED, None
-        with session_scope() as s:
+            return BLOCKED, None, None
+        uid, uname = None, ""
+        with given_back_on_error(attempt), session_scope() as s:
             u = None
             if name:
                 u = s.scalar(select(User).where(func.lower(User.username) == name.lower()))
@@ -277,46 +296,51 @@ class Auth:
                 ok, rehash = False, False
             else:
                 ok, rehash = verify(password, stored)
-            if not ok:
-                self.limiter.fail(key)
-                log.warning("Sign-in failed: user=%r client=%s reason=wrong username or password",
-                            name, client)
-                return WRONG, None
-            if rehash:
-                u.password_hash = hash_password(password)
-                log.info("Password hash upgraded for user=%r", u.username)
-            uid, uname = u.id, u.username
-        if uname == self.security.account and self.security.is_on():
-            # S-2FA-5: no session and no limiter success until the code is right (begin_step counts it).
-            return STEP, uid
+            if ok:
+                if rehash:
+                    u.password_hash = hash_password(password)
+                    log.info("Password hash upgraded for user=%r", u.username)
+                uid, uname = u.id, u.username
+        if not ok:
+            log.warning("Sign-in failed: user=%r client=%s reason=wrong username or password",
+                        name, client)
+            return WRONG, None, attempt
+        with given_back_on_error(attempt):
+            second_step = uname == self.security.account and self.security.is_on()
+        if second_step:
+            # S-2FA-5: no session, and the try stays counted, until the code is right.
+            return STEP, uid, attempt
         self.limiter.success(key)
         log.info("Sign-in: user=%r client=%s", uname, client)
-        return OK, uid
+        return OK, uid, attempt
 
     def confirm_owner(self, client: str, user_id: int, password: str, code: str,
                       backup_ok: bool = True) -> Optional[str]:
         """Password plus a current code (or a backup code when backup_ok) for a change to the second
         step or the SSO link. Returns an error message, or None when both are right. Wrong tries
-        count in the limiter (S-2FA-3, S-2FA-4)."""
+        count in the limiter (S-2FA-3, S-2FA-4); a right answer neither counts nor clears it."""
         with session_scope() as s:
             u = s.get(User, user_id)
             name, stored = (u.username, u.password_hash) if u is not None else ("", "")
         key = limit_key(client, name)
-        if self.limiter.blocked(key):
+        attempt = self.limiter.attempt(key)
+        if attempt is None:
             return "Too many tries. Wait 15 minutes."
-        if name != self.security.account or not stored or not verify(password, stored)[0]:
-            self.limiter.fail(key)
+        with given_back_on_error(attempt):
+            right = name == self.security.account and bool(stored) and verify(password, stored)[0]
+            second_step = right and self.security.is_on()
+            kind = self.security.check(code, backup_ok=backup_ok) if second_step else ""
+        if not right:
             log.warning("Security change refused: user=%r client=%s reason=wrong password", name, client)
             return "The password is wrong."
-        if self.security.is_on():
-            kind = self.security.check(code, backup_ok=backup_ok)
+        if second_step:
             if not kind:
-                self.limiter.fail(key)
                 log.warning("Security change refused: user=%r client=%s reason=wrong code", name, client)
                 return ("That code is not right." if backup_ok
                         else "That authenticator code is not right (a backup code does not work here).")
             if kind == "backup code":
                 log.info("Backup code used: user=%r client=%s", name, client)
+        attempt.give_back()
         return None
 
     def change_password(self, client: str, user_id: int, keep_token: Optional[str],
@@ -328,16 +352,17 @@ class Auth:
                 return 400, "No such account."
             name = u.username
         key = limit_key(client, name)
-        if self.limiter.blocked(key):
+        attempt = self.limiter.attempt(key)
+        if attempt is None:
             return 429, "Too many tries. Wait 15 minutes."
-        with session_scope() as s:
+        with given_back_on_error(attempt), session_scope() as s:
             u = s.get(User, user_id)
             ok, _ = verify(current, u.password_hash)
         if not ok:
-            self.limiter.fail(key)
             log.warning("Password change failed: user=%r client=%s reason=wrong current password",
                         name, client)
             return 400, "The current password is wrong."
+        attempt.give_back()  # the current password is right: whatever follows is not a wrong try
         if new != confirm:
             return 400, "The two new passwords do not match."
         err = check_policy(new)

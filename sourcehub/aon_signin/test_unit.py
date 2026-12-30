@@ -243,3 +243,26 @@ def test_limiter():
 def test_limiter_defaults():
     lim = Limiter()
     assert lim.max == 10 and lim.window == 900
+
+
+@pytest.mark.parametrize("raw", [False, True], ids=["text", "asgi-bytes"])
+@pytest.mark.parametrize("peer, name, lines, client, local", [
+    # A proxy may add its own line under one that the client sent.
+    ("10.0.0.2:1", "X-Forwarded-For", ["192.168.1.5", "203.0.113.9"], "203.0.113.9", False),
+    ("10.0.0.2:1", "X-Forwarded-For", ["192.168.1.5, 203.0.113.9", "10.0.0.3"], "203.0.113.9", False),
+    ("10.0.0.2:1", "X-Forwarded-For", ["203.0.113.9", "192.168.1.5"], "192.168.1.5", True),
+    ("10.0.0.2:1", "X-Forwarded-For", ["192.168.1.5", "unknown"], "10.0.0.2", False),
+    ("10.0.0.2:1", "Cf-Connecting-IP", ["", "203.0.113.9"], "10.0.0.2", False),
+    ("127.0.0.1:1", "X-Forwarded-For", ["", "203.0.113.9"], "127.0.0.1", False),
+])
+def test_repeated_forwarding_headers(peer, name, lines, client, local, raw):
+    p, _ = Proxies.parse("10.0.0.2, 10.0.0.3")
+    pairs = [(name.lower().encode(), v.encode()) if raw else (name, v) for v in lines]
+    assert p.client(peer, pairs) == (client, local)
+
+
+@pytest.mark.parametrize("names", [["admin", "guest"], ["admin", "admin"], ["", "admin"], ["admin", ""]])
+def test_repeated_proxy_user_header_is_refused(names):
+    p, _ = Proxies.parse("10.0.0.2")
+    assert p.proxy_user("10.0.0.2:1", [("Remote-User", n) for n in names], "remote-user") == ""
+    assert p.proxy_user("10.0.0.2:1", [("Remote-User", " admin ")], "remote-user") == "admin"

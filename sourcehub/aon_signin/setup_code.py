@@ -90,7 +90,7 @@ class SetupCode:
         field), hash it and save it. The code is used up only if fn returns; if fn raises, the code
         stays valid, the try is not counted, and the exception propagates.
 
-        Returns True when claimed, False for a wrong code or no code waiting (count it in the
+        Returns True when claimed, False for a wrong code or no code waiting (a failed try for the
         limiter). Raises SetupBusyError while another claim is running. fn runs without the lock
         held; it must not call use() or check(). After MAX_SETUP_TRIES wrong tries a new code is
         made and announced (S-SETUP-5).

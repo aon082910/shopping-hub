@@ -26,7 +26,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Protocol
 
-from .limit import Limiter, limit_key
+from .limit import Attempt, Limiter, limit_key
 from .oidc import SSO_LIMIT_NAME, OIDCError, OIDCStart, sso_needs_second_step
 from .seal import Sealer
 from .sso import SSO
@@ -225,11 +225,13 @@ class SignIn2:
         return self.security.account
 
     # -- after a right password --
-    def begin_step(self, client: str, via: str = "password") -> Outcome:
+    def begin_step(self, client: str, via: str = "password", counted: bool = False) -> Outcome:
         """The password (or a hand-bound SSO sign-in) was right and the second step is on. Count the
-        try (no limiter success until the code is right, S-2FA-5) and start a pending step. STEP: send
-        the token in an HttpOnly cookie. BUSY: too many sign-ins are waiting."""
-        self.limiter.fail(limit_key(client, self.account))
+        try (no limiter success until the code is right, S-2FA-5) and start a pending step. counted=True:
+        limiter.attempt already counted it (S-RATE-5). STEP: send the token in an HttpOnly cookie. BUSY: too
+        many sign-ins are waiting."""
+        if not counted:
+            self.limiter.fail(limit_key(client, self.account))
         try:
             token = self.steps.begin(self.account)
         except PendingFullError:
@@ -248,7 +250,8 @@ class SignIn2:
         if not user:
             return Outcome(ENDED, "The sign-in timed out. Sign in again.")
         key = limit_key(client, user)
-        if self.limiter.blocked(key):
+        attempt = self.limiter.attempt(key)      # counted until the code is right (S-RATE-5)
+        if attempt is None:
             self.log(f"Second step refused: user={user!r} client={client} reason=too many failures")
             return Outcome(BLOCKED, "Too many tries. Wait 15 minutes.")
         kind: list[str] = []
@@ -262,16 +265,20 @@ class SignIn2:
         try:
             _, ok = self.steps.check(token, check)
         except StepEndedError:
+            attempt.give_back()
             return Outcome(ENDED, "The sign-in timed out. Sign in again.")
         except StepBusyError:
+            attempt.give_back()
             return Outcome(BUSY, "That code is being checked. Wait a moment.")
+        except Exception:                        # no answer about the code: not a wrong try
+            attempt.give_back()
+            raise
         if ok:
             self.limiter.success(key)
             with self._grant_lock:
                 via = self._via.pop(token, "password")
             self.log(f"Second step passed with a {kind[0]}: user={user!r} client={client}")
             return Outcome(DONE, via=via)
-        self.limiter.fail(key)
         self.log(f"Second step failed: user={user!r} client={client} reason=wrong code")
         if self.steps.peek(token) is None:
             return Outcome(ENDED, "Too many wrong codes. Sign in again.")
@@ -283,10 +290,9 @@ class SignIn2:
     # -- single sign-on --
     def sso_start(self, client: str) -> tuple[Outcome, OIDCStart | None]:
         key = limit_key(client, SSO_LIMIT_NAME)
-        if self.limiter.blocked(key):
+        if self.limiter.attempt(key) is None:    # counted until a sign-in finishes (S-OIDC-10)
             self.log(f"Single sign-on refused: client={client} reason=too many failures")
             return Outcome(BLOCKED, "Too many tries. Wait 15 minutes."), None
-        self.limiter.fail(key)       # counted until a sign-in finishes (S-OIDC-10)
         try:
             return Outcome(DONE), self.sso.start()
         except OIDCError as e:
@@ -308,9 +314,8 @@ class SignIn2:
         if not ok:
             return Outcome(REFUSED, "Confirm with your password and a code first."), None
         key = limit_key(client, SSO_LIMIT_NAME)
-        if self.limiter.blocked(key):
+        if self.limiter.attempt(key) is None:
             return Outcome(BLOCKED, "Too many tries. Wait 15 minutes."), None
-        self.limiter.fail(key)
         try:
             return Outcome(DONE), self.sso.start_link(self.account)
         except OIDCError as e:
@@ -324,24 +329,33 @@ class SignIn2:
         Delete the binding cookie in every case (sso.binding_cookie("", secure)). session_user is the
         account of the request's session, password_session whether a password sign-in made it."""
         skey = limit_key(client, SSO_LIMIT_NAME)
-        if self.limiter.blocked(skey):
+        attempt = self.limiter.attempt(skey)     # counted until the sign-in or the link is right (S-RATE-5)
+        if attempt is None:
             return Outcome(BLOCKED, "Too many tries. Wait 15 minutes.")
+        try:
+            return self._sso_finish(client, query, binding, session_user, password_session, skey, attempt)
+        except Exception:                        # no answer about the sign-in: not a wrong try
+            attempt.give_back()
+            raise
+
+    def _sso_finish(self, client: str, query: Mapping[str, Any], binding: str, session_user: str | None,
+                    password_session: bool, skey: str, attempt: Attempt) -> Outcome:
         try:
             res = self.sso.finish(query, binding)
         except OIDCError as e:
-            self.limiter.fail(skey)
             self.log(f"Single sign-on failed: client={client} reason={e.kind}")
             return Outcome(REFUSED, "Single sign-on failed. Try again.")
         if res.link:                                           # hand bind round-trip (S-OIDC-8)
             if res.link != self.account or session_user != self.account or not password_session:
-                self.limiter.fail(skey)
                 self.log(f"Single sign-on link refused: user={res.link!r} client={client} reason=not the same session")
                 return Outcome(REFUSED, "Linking needs the same signed-in session that started it.")
             bound = self.security.oidc_key()
             if bound and bound != res.key:
+                attempt.give_back()
                 self.log(f"Single sign-on link refused: user={self.account!r} client={client} reason=already linked")
                 return Outcome(REFUSED, "Single sign-on is already linked. Remove that link first.")
             if not bound and not self.security.bind(res.key):
+                attempt.give_back()
                 self.log(f"Single sign-on link refused: user={self.account!r} client={client} "
                          "reason=second step is off, or changed meanwhile")
                 return Outcome(REFUSED, "Turn the second step on, then link again.")
@@ -352,7 +366,6 @@ class SignIn2:
         bound = self.security.oidc_key()
         if not bound or not secrets.compare_digest(bound.encode(), res.key.encode()):
             # One account, the admin: SSO never makes accounts and never matches a name (S-OIDC-7, S-OIDC-8).
-            self.limiter.fail(skey)
             self.log(f"Single sign-on refused: provider_user={res.username!r} client={client} "
                      "reason=no account linked to this sign-in")
             return Outcome(REFUSED, "No account here is linked to that sign-in.")
@@ -361,9 +374,9 @@ class SignIn2:
             if not self.security.is_on():
                 self.log(f"Single sign-on refused: user={self.account!r} client={client} reason=second step is off")
                 return Outcome(REFUSED, "Turn the second step on first, or sign in with your password.")
-            if self.limiter.blocked(limit_key(client, self.account)):
+            if self.limiter.attempt(limit_key(client, self.account)) is None:
                 self.log(f"Single sign-on refused: user={self.account!r} client={client} reason=too many failures")
                 return Outcome(BLOCKED, "Too many tries. Wait 15 minutes.")
-            return self.begin_step(client, via="sso")
+            return self.begin_step(client, via="sso", counted=True)
         self.log(f"Sign-in by single sign-on: user={self.account!r} client={client}")
         return Outcome(DONE, via="sso")
