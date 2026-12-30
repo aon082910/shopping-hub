@@ -280,7 +280,7 @@ class EbayAdapter(SiteAdapter):
             body = self.fetch_html(offer.url, phase="detail")
         except Exception as e:
             log.debug("[ebay] detail failed for %s: %s", offer.site_product_id, e)
-            return offer
+            raise
         tree = HTMLParser(body)
         self.apply_json_ld(offer, tree)
 

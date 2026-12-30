@@ -294,7 +294,7 @@ class TemuAdapter(SiteAdapter):
             html = self.fetch_html(offer.url, phase="detail")
         except Exception as e:
             log.warning("[temu] detail fetch failed for %s: %s", offer.url, e)
-            return offer
+            raise
 
         raw = _extract_raw_data(html)
         if raw is None:

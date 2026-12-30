@@ -41,7 +41,7 @@ from sourcehub.health import adapter_health, health_summary  # noqa: E402
 from sourcehub.pipeline import ingest, manual_crawl, spider_feed, watch  # noqa: E402
 from sourcehub.pipeline.images import ImageStore  # noqa: E402
 from sourcehub.pipeline.ingest import IngestContext, ingest_offer  # noqa: E402
-from sourcehub.scrapers.base import RawOffer  # noqa: E402
+from sourcehub.scrapers.base import RawOffer, SiteAdapter  # noqa: E402
 from signin_helpers import browser, signed_in  # noqa: E402
 
 FAILS: list[str] = []
@@ -318,6 +318,8 @@ def run() -> int:
     adapters = []
 
     class Adapter:
+        refresh_many = SiteAdapter.refresh_many
+
         def fetch_detail(self, raw):
             raw.title, raw.price_min = "ESP32 development board", 9.0
             return raw

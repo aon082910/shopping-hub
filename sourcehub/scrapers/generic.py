@@ -369,7 +369,7 @@ class RecipeAdapter(SiteAdapter):
             body = self._fetch_detail(recipe, offer.url)
         except Exception as e:
             log.debug("[%s] detail failed for %s: %s", self.key, offer.site_product_id, e)
-            return offer
+            raise
 
         from selectolax.parser import HTMLParser
 

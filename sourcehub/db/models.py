@@ -288,6 +288,9 @@ class Offer(Base, TimestampMixin):
     last_seen: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, index=True
     )
+    # When the price refresh last asked for this offer, also when that failed. Apart from
+    # last_seen, which must not move for a listing that nobody has seen.
+    refresh_tried_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
     detail_fetched_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
 
     site: Mapped["Site"] = relationship(back_populates="offers")

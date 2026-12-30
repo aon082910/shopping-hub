@@ -289,6 +289,20 @@ class SiteAdapter(ABC):
         """Enrich an offer from its product page. Default: no-op."""
         return offer
 
+    def refresh_many(
+        self, offers: list[RawOffer]
+    ) -> Iterator[tuple[RawOffer, RawOffer | Exception]]:
+        """Read known offers again: each one with its new version, or why there is none.
+
+        A generator, so the caller can stop asking. Override where one request can
+        answer for many offers.
+        """
+        for offer in offers:
+            try:
+                yield offer, self.fetch_detail(offer)
+            except Exception as e:
+                yield offer, e
+
     def category_seeds(self) -> list[tuple[str, str]]:
         """[(category_path, seed_url)] pairs for a full-catalog crawl.
 
