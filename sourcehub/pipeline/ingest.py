@@ -19,10 +19,12 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import re
+from collections import Counter
 from dataclasses import dataclass
 from typing import Iterable, Optional, Sequence
 
-from sqlalchemy import select, update
+from sqlalchemy import case, select, update
 from sqlalchemy.orm import Session
 
 from ..config import CrawlConfig, load_crawl_config
@@ -41,6 +43,7 @@ from ..db.models import (
 from ..db.search import index_product
 from ..db.session import session_scope
 from ..scrapers import ADAPTERS, RawOffer, SiteAdapter, get_adapter
+from ..util.http import BlockedError
 from ..util.money import FxConverter
 from ..util.text import find_gtin, normalize_gtin, normalize_spec_key, truncate
 from .categories import Categorizer, recount_categories
@@ -698,6 +701,11 @@ def crawl_all(
     return out
 
 
+# After this many refusals in a row a site is left alone until the next refresh:
+# asking a bot check again and again only deepens the block.
+REFRESH_BLOCKS = 5
+
+
 def refresh_prices(
     site_keys: Sequence[str] | None = None,
     *,
@@ -706,60 +714,166 @@ def refresh_prices(
 ) -> IngestStats:
     """Re-fetch known offers to update prices without re-running discovery.
 
-    Much cheaper than a full crawl and safe to run every few hours.
+    Much cheaper than a full crawl and safe to run every few hours. Each site gets a
+    share of ``limit``, and an offer that fails goes to the back of its site's queue, so
+    neither a site nor an offer that keeps failing holds up the rest. ``skipped`` counts
+    the offers that were not asked because their site refused.
     """
     cfg = load_crawl_config()
     cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=older_than_hours)
     stats = IngestStats()
 
-    with session_scope() as session:
-        query = (
-            select(Offer, Site.key)
-            .join(Site, Site.id == Offer.site_id)
-            .where(Offer.is_active.is_(True), Offer.last_seen < cutoff,
-                   # A site from a feed has no adapter to ask. Left out here and not after
-                   # the limit, or its offers would take the places of the others.
-                   Site.key.in_(ADAPTERS))
-            .order_by(Offer.last_seen)
-            .limit(limit)
-        )
-        if site_keys:
-            query = query.where(Site.key.in_(list(site_keys)))
-        targets = [(o.id, o.url, o.site_product_id, key) for o, key in session.execute(query).all()]
-
-    by_site: dict[str, list[tuple]] = {}
-    for offer_id, url, pid, key in targets:
-        by_site.setdefault(key, []).append((offer_id, url, pid))
-
-    for site_key, rows in by_site.items():
-        adapter = get_adapter(site_key, cfg)
+    for site_key, rows in _refresh_targets(cfg, site_keys, cutoff, limit).items():
         try:
-            with session_scope() as session:
-                ctx = IngestContext(session, cfg)
-                try:
-                    for offer_id, url, pid in rows:
-                        stats.seen += 1
-                        try:
-                            raw = RawOffer(
-                                site_key=site_key, site_product_id=pid, url=url, title=""
-                            )
-                            raw = adapter.fetch_detail(raw)
-                            if not raw.title:
-                                existing = session.get(Offer, offer_id)
-                                raw.title = existing.title_raw if existing else ""
-                            ingest_offer(ctx, raw, fetch_images=False)
-                            stats.updated += 1
-                        except Exception as e:
-                            stats.errors += 1
-                            log.debug("[%s] refresh failed for %s: %s", site_key, pid, e)
-                        if stats.seen % 25 == 0:
-                            session.commit()
-                finally:
-                    ctx.close()
-        finally:
-            adapter.close()
+            _refresh_site(site_key, rows, cfg, stats)
+        except Exception as e:
+            log.error("[%s] price refresh stopped: %s", site_key, _reason(e))
 
     return stats
+
+
+def _refresh_targets(
+    cfg: CrawlConfig, site_keys: Sequence[str] | None, cutoff: dt.datetime, limit: int
+) -> dict[str, list[tuple[int, str, str]]]:
+    """{site: [(offer id, url, product id)]}, longest waiting first, ``limit`` in all."""
+    # A site from a feed has no adapter to ask. A disabled site is asked only when it is
+    # named, as with a crawl. Both are left out here and not after the limit, or their
+    # offers would take the places of the others.
+    if site_keys:
+        keys = [k for k in site_keys if k in ADAPTERS]
+    else:
+        keys = [k for k in ADAPTERS if cfg.site(k)["enabled"]]
+    waiting_since = case(
+        (Offer.refresh_tried_at > Offer.last_seen, Offer.refresh_tried_at),
+        else_=Offer.last_seen,
+    )
+    queues: dict[str, list[tuple[int, str, str]]] = {}
+    with session_scope() as session:
+        for key in dict.fromkeys(keys):
+            rows = session.execute(
+                select(Offer.id, Offer.url, Offer.site_product_id)
+                .join(Site, Site.id == Offer.site_id)
+                .where(Site.key == key, Offer.is_active.is_(True), waiting_since < cutoff)
+                .order_by(waiting_since)
+                .limit(limit)
+            ).all()
+            if rows:
+                queues[key] = [tuple(r) for r in rows]
+
+    # Deal the places out in turns; what a short queue does not need goes to the others.
+    share = dict.fromkeys(queues, 0)
+    left = limit
+    while left > 0:
+        open_sites = [k for k in queues if share[k] < len(queues[k])]
+        if not open_sites:
+            break
+        for key in open_sites[:left]:
+            share[key] += 1
+            left -= 1
+    return {k: rows[:share[k]] for k, rows in queues.items() if share[k]}
+
+
+def _refresh_site(
+    site_key: str, rows: list[tuple[int, str, str]], cfg: CrawlConfig, stats: IngestStats
+) -> None:
+    ids = {pid: offer_id for offer_id, _, pid in rows}
+    reasons: Counter[str] = Counter()
+    updated = asked = blocks = 0
+    adapter = get_adapter(site_key, cfg)
+    try:
+        with session_scope() as session:
+            ctx = IngestContext(session, cfg)
+            answers = adapter.refresh_many([
+                RawOffer(site_key=site_key, site_product_id=pid, url=url, title="")
+                for _, url, pid in rows
+            ])
+            try:
+                for known, raw in answers:
+                    offer_id = ids[known.site_product_id]
+                    asked += 1
+                    try:
+                        if isinstance(raw, Exception):
+                            raise raw
+                        if not _has_price(raw):
+                            raise ValueError("no price in the result")
+                        _keep_known(raw, session.get(Offer, offer_id))
+                        ingest_offer(ctx, raw, fetch_images=False)
+                        _mark_tried(session, offer_id)
+                        # Per offer: a failed save must not undo the ones before it, and no
+                        # write lock is held while the next page loads.
+                        session.commit()
+                        updated += 1
+                        blocks = 0
+                    except Exception as e:
+                        session.rollback()
+                        _mark_tried(session, offer_id)
+                        session.commit()
+                        reasons[_reason(e)] += 1
+                        log.debug("[%s] refresh failed for %s: %s", site_key, known.site_product_id, e)
+                        blocks = blocks + 1 if isinstance(e, BlockedError) else 0
+                        if blocks >= REFRESH_BLOCKS:
+                            break
+            finally:
+                answers.close()
+                ctx.close()
+    finally:
+        adapter.close()
+        failed, not_asked = sum(reasons.values()), len(rows) - asked
+        stats.seen += asked
+        stats.updated += updated
+        stats.errors += failed
+        stats.skipped += not_asked
+        why = "; ".join(f"{n}x {reason}" for reason, n in reasons.most_common(3))
+        log.log(
+            logging.WARNING if failed or not_asked else logging.INFO,
+            "[%s] price refresh: %s updated, %s failed, %s not asked%s",
+            site_key, updated, failed, not_asked, f" ({why})" if why else "",
+        )
+
+
+def _mark_tried(session: Session, offer_id: int) -> None:
+    session.execute(
+        update(Offer).where(Offer.id == offer_id)
+        .values(refresh_tried_at=dt.datetime.now(dt.timezone.utc))
+        .execution_options(synchronize_session=False)
+    )
+
+
+def _has_price(raw: RawOffer) -> bool:
+    prices = [raw.price_min, *(t.price for t in raw.tiers),
+              *(v.price for v in raw.variants if v.in_stock)]
+    return any((p or 0) > 0 for p in prices)
+
+
+def _keep_known(raw: RawOffer, offer: Offer | None) -> None:
+    """Fill what a refresh result leaves out with what is stored.
+
+    A crawl has a search card to start from. A refresh has only the address, and saving
+    its result as it is would reset the minimum order to 1 and erase the seller.
+    """
+    if offer is None:
+        return
+    raw.title = raw.title or offer.title_raw
+    if raw.moq == 1:  # also what an adapter leaves when the page does not say
+        raw.moq, raw.moq_unit = offer.moq, offer.moq_unit
+    if raw.shipping_cost is None:
+        raw.shipping_free = raw.shipping_free or offer.shipping_free
+    raw.shipping_note = raw.shipping_note or offer.shipping_note_raw
+    raw.fees_note = raw.fees_note or offer.fees_note_raw
+    raw.is_verified_supplier = raw.is_verified_supplier or offer.is_verified_supplier
+    for name in ("lead_time_days", "shipping_from", "brand", "model", "mpn", "gtin", "seller_name",
+                 "seller_url", "seller_years", "rating", "review_count", "orders_count"):
+        if getattr(raw, name) is None:
+            setattr(raw, name, getattr(offer, name))
+
+
+def _reason(e: Exception) -> str:
+    """An error in one short line that is the same for every offer it happens to.
+
+    Addresses go: they differ per offer and can carry tokens.
+    """
+    first = (str(e).splitlines() or [""])[0]
+    return f"{type(e).__name__}: {re.sub(r'https?://[^ ]+', '(address)', first)}"[:200]
 
 
 def deactivate_stale(days: int = 30) -> int:

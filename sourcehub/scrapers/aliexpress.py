@@ -22,6 +22,7 @@ from typing import Any, Iterator, Optional
 from urllib.parse import quote
 
 from ..config import get_settings
+from ..util.http import FetchError
 from ..util.money import parse_price
 from ..util.text import clean
 from .base import RawOffer, RawSpec, SiteAdapter
@@ -293,6 +294,67 @@ class AliExpressAdapter(SiteAdapter):
                 offer.description = clean(desc.text())[:8000]
 
     # --------------------------------------------------------------- official API
+
+    # The API takes at most 50 product ids in one productdetail.get call.
+    API_IDS = 50
+
+    def refresh_many(
+        self, offers: list[RawOffer]
+    ) -> Iterator[tuple[RawOffer, RawOffer | Exception]]:
+        """Through the API when its keys are set: product pages answer with a bot check.
+
+        Seen live 2026-12-30: every product page was refused, and the API returned all
+        of the newest offers but only about a third of the oldest. It knows only products
+        in the affiliate programme, so the others stay as they are.
+        """
+        s = get_settings()
+        if not (s.aliexpress_app_key and s.aliexpress_app_secret):
+            yield from super().refresh_many(offers)
+            return
+        for start in range(0, len(offers), self.API_IDS):
+            batch = offers[start:start + self.API_IDS]
+            try:
+                found = self._products_by_id([o.site_product_id for o in batch])
+            except Exception as e:
+                for offer in batch:
+                    yield offer, e
+                continue
+            for offer in batch:
+                yield offer, found.get(offer.site_product_id) or LookupError("not in the API answer")
+
+    def _products_by_id(self, ids: list[str]) -> dict[str, RawOffer]:
+        s = get_settings()
+        for attempt in range(1, 5):
+            params = {
+                "app_key": s.aliexpress_app_key,
+                "method": "aliexpress.affiliate.productdetail.get",
+                "sign_method": "hmac-sha256",
+                "timestamp": str(int(time.time() * 1000)),
+                "format": "json",
+                "v": "2.0",
+                "product_ids": ",".join(ids),
+                "target_currency": "USD",
+                "target_language": "EN",
+                "country": "US",
+                "tracking_id": s.aliexpress_tracking_id or "",
+            }
+            params["sign"] = _sign_top(params, s.aliexpress_app_secret)
+            payload = self.fetcher.get(self.API_ENDPOINT, params=params, expect_json=True).json()
+            err = payload.get("error_response")
+            # Comes now and then even with calls 3 seconds apart; the ban lasts one second.
+            if err and err.get("code") == "ApiCallLimit" and attempt < 4:
+                time.sleep(2 * attempt)
+                continue
+            break
+        if err:
+            raise FetchError(f"API refused: {err.get('code')} {str(err.get('msg'))[:120]}")
+        answer = _dig(payload, "aliexpress_affiliate_productdetail_get_response", "resp_result") or {}
+        # 405 is "The result is empty": a good answer that knows none of these products.
+        if str(answer.get("resp_code")) not in ("200", "405"):
+            raise FetchError(f"API answer: {answer.get('resp_code')} {str(answer.get('resp_msg'))[:120]}")
+        products = _dig(answer, "result", "products", "product") or []
+        offers = [self._offer_from_api_product(p) for p in products]
+        return {o.site_product_id: o for o in offers if o}
 
     def _search_api(self, keyword: str, max_pages: int) -> Iterator[RawOffer]:
         yield from self._paged_api_query({"keywords": keyword}, max_pages, context=repr(keyword))
