@@ -1146,6 +1146,22 @@ def cmd_rematch(args) -> int:
     return 0
 
 
+def cmd_split_placeholders(args) -> int:
+    """Separate products that were joined only because a shop's "loading" picture was saved."""
+    from .pipeline.matching import split_placeholder_matches
+
+    with session_scope() as session:
+        n = split_placeholder_matches(session, load_crawl_config())
+        recount_categories(session)
+        if args.dry_run:
+            session.rollback()
+    print(f"{n['pictures']} placeholder pictures removed; {n['offers']} listings on "
+          f"{n['products']} products matched again, {n['split']} moved to another product.")
+    if args.dry_run:
+        print("Dry run: nothing was saved.")
+    return 0
+
+
 def cmd_rebuild_products(args) -> int:
     """Recompute every product's rollups (prices, counts, specs, title, image).
 
@@ -1608,6 +1624,14 @@ def build_parser() -> argparse.ArgumentParser:
     m = sub.add_parser("rematch", help="retry matching on unmatched listings")
     m.add_argument("--limit", type=int, default=2000)
     m.set_defaults(func=cmd_rematch)
+
+    sp = sub.add_parser(
+        "split-placeholders",
+        help='separate products joined by a shop\'s "loading" picture',
+    )
+    sp.add_argument("--dry-run", action="store_true",
+                    help="report what would change without saving")
+    sp.set_defaults(func=cmd_split_placeholders)
 
     me = sub.add_parser(
         "match-explain",

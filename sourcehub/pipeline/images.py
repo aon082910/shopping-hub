@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import io
 import logging
+import re
 from pathlib import Path
 from typing import Iterable, Optional
 
@@ -30,6 +31,19 @@ log = logging.getLogger(__name__)
 THUMB_SIZE = (400, 400)
 MIN_DIMENSION = 80  # below this it's a sprite/icon, not product photography
 MAX_BYTES = 12 * 1024 * 1024
+
+# The picture a shop shows until the real one has loaded. The whole file name has to say
+# so: "front-loading-washer.jpg" is a photo.
+_PLACEHOLDER_RE = re.compile(
+    r"/(?:[a-z0-9]{1,12}[_-])?(?:loading|placeholder|lazyload|spacer|blank)\d{0,3}"
+    r"\.(?:gif|png|svg|webp)(?:[?#]|$)",
+    re.IGNORECASE,
+)
+
+
+def is_placeholder(url: str | None) -> bool:
+    """True for a shop's stand-in picture, which every listing of the shop shares."""
+    return bool(url and _PLACEHOLDER_RE.search(url))
 
 
 class ImageStore:
@@ -67,7 +81,7 @@ class ImageStore:
             if len(out) >= limit:
                 break
             url = _upgrade_url(url)
-            if not url or url in seen:
+            if not url or url in seen or is_placeholder(url):
                 continue
             seen.add(url)
             img = self.ingest(url, offer_id=offer_id, canonical_id=canonical_id,

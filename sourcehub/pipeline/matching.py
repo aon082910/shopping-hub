@@ -54,7 +54,7 @@ from ..util.text import (
     normalize_title,
     title_tokens,
 )
-from .images import phash_similarity
+from .images import is_placeholder, phash_similarity
 
 log = logging.getLogger(__name__)
 
@@ -696,6 +696,88 @@ def detach_offer(session: Session, offer: Offer) -> Optional[CanonicalProduct]:
     rebuild_product(session, engine_product)
     index_product(session, engine_product)
     return engine_product
+
+
+def split_placeholder_matches(session: Session, config: CrawlConfig | None = None) -> dict[str, int]:
+    """Undo merges that rested on a shop's stand-in picture, then match those offers again.
+
+    Such a picture is the same on every listing of the shop, which reads as "same photo"
+    and joins any two with loosely similar titles. The picture records are removed, so a
+    second run finds nothing. What a person joined, or an identifier, is left alone.
+    """
+    from ..db.search import index_product
+    from .categories import Categorizer
+
+    bad = [
+        img for img in session.scalars(
+            select(Image).where(or_(*(
+                Image.src_url.ilike(f"%{word}%")
+                for word in ("loading", "placeholder", "lazyload", "spacer", "blank")
+            )))
+        ) if is_placeholder(img.src_url)
+    ]
+    counts = {"pictures": len(bad), "offers": 0, "products": 0, "split": 0}
+    if not bad:
+        return counts
+
+    bad_ids = [img.id for img in bad]
+    offer_ids = sorted({img.offer_id for img in bad if img.offer_id is not None})
+    offers = list(session.scalars(select(Offer).where(Offer.id.in_(offer_ids)).order_by(Offer.id)))
+    products = {
+        p.id: p for p in session.scalars(
+            select(CanonicalProduct).where(or_(
+                CanonicalProduct.primary_image_id.in_(bad_ids),
+                CanonicalProduct.id.in_({o.canonical_id for o in offers if o.canonical_id}),
+            ))
+        )
+    }
+    for product in products.values():
+        if product.primary_image_id in bad_ids:
+            product.primary_image_id = None
+    session.flush()
+    for img in bad:
+        session.delete(img)
+    # Open questions for a person, asked because of the same picture.
+    for review in session.scalars(select(MatchReview).where(
+        MatchReview.offer_id.in_(offer_ids), MatchReview.status == "pending"
+    )):
+        session.delete(review)
+
+    loose = [o for o in offers if o.match_method == "weighted" and o.canonical_id is not None]
+    home = {o.id: o.canonical_id for o in loose}
+    for offer in loose:
+        offer.canonical_id = None
+    session.flush()
+
+    # A product keeps the first brand, model and so on that it was given, here possibly by
+    # an offer that has just left. Clear them; the rebuild takes them from who is left.
+    left = [products[i] for i in dict.fromkeys(home.values()) if i in products]
+    for product in left:
+        product.brand = product.model = product.mpn = product.gtin = None
+        product.description_en = None
+        rebuild_product(session, product)
+        index_product(session, product)
+    session.flush()
+
+    engine = MatchEngine(session, config)
+    categorizer = Categorizer(session)
+    for offer in loose:
+        specs = session.scalars(select(OfferSpec).where(OfferSpec.offer_id == offer.id)).all()
+        product = engine.apply(offer, engine.match(offer, specs))
+        session.flush()
+        rebuild_product(session, product)
+        if product.category_id is None:
+            category = categorizer.resolve(
+                site_id=offer.site_id, raw_path=offer.raw_category_path, title=product.title_en)
+            if category is not None:
+                product.category_id = category.id
+        session.flush()
+        index_product(session, product)
+
+    counts["offers"] = len(loose)
+    counts["products"] = len(left)
+    counts["split"] = sum(o.canonical_id != home[o.id] for o in loose)
+    return counts
 
 
 # ------------------------------------------------------------ product rollups
