@@ -95,12 +95,15 @@ def job_fx() -> None:
 
 
 def job_rematch() -> None:
-    from .cli import cmd_rematch
+    from .cli import cmd_rematch, cmd_split_placeholders
 
     class _Args:
         limit = 5000
+        dry_run = False
 
     log.info("scheduled: rematch starting")
+    # First, or listings that a placeholder picture wrongly joined are not up for matching.
+    cmd_split_placeholders(_Args())
     cmd_rematch(_Args())
 
 

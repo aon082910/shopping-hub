@@ -32,6 +32,7 @@ tiers:
         - attr: {selector: "[data-price]", name: "data-price"}
         - css: "[class*='price']"
       image:
+        - attr: {selector: "img", name: "data-original"}
         - attr: {selector: "img", name: "data-src"}
         - attr: {selector: "img", name: src}
       currency:
