@@ -1,6 +1,6 @@
 # aon_signin (vendored)
 
-Copy of the Python module from the private repo `AllorNothingHQ/aon-signin`, tag **`v2.1.0`** (merge commit `b038548`), AoN Sign-In Spec 2.1.0.
+Copy of the Python module from the private repo `AllorNothingHQ/aon-signin`, tag **`v2.2.0`** (merge commit `5ecbb8d`), AoN Sign-In Spec 2.2.0.
 
 - `*.py` are byte-identical to `python/aon_signin/` at that tag.
 - `testdata/cases.json` is `conformance/cases.json` from the same tag. Always copy the module and `cases.json` together: the tests fail on a mismatched pair.

@@ -1,4 +1,4 @@
-"""Shared cases of spec 2.1: limiter, sso_config and sso_client, and the SSO client over real HTTP. The seal
+"""Shared cases of spec 2.1 and 2.2: limiter, limiter_attempt, sso_config and sso_client, and the SSO client over real HTTP. The seal
 cases are in test_seal.py, because they need the `cryptography` package.
 
 A cases.json older than 2.1 fails here (KeyError at import), it never skips.
@@ -22,10 +22,11 @@ from .test_conformance import CASES, _ids
 from .test_conformance2 import _kind, _part
 
 
-@pytest.mark.parametrize("c", CASES["limiter"], ids=_ids("limiter"))
+@pytest.mark.parametrize("c", CASES["limiter"] + CASES["limiter_attempt"], ids=_ids("limiter") + _ids("limiter_attempt"))
 def test_limiter_cases(c):
     clock = [1800000000.0]
     lim = Limiter(now=lambda: clock[0], max_per_client=c.get("max_per_client", 0))
+    attempts = {}
 
     def run(steps, at=""):
         for i, st in enumerate(steps):
@@ -38,6 +39,19 @@ def test_limiter_cases(c):
                 for n in range(st["count"]):
                     for _ in range(st["times"]):
                         lim.fail(limit_key(st["client"], f"{st['prefix']}{n}"))
+            elif op == "attempt":
+                for _ in range(st["times"]):
+                    a = lim.attempt(key)
+                    assert (a is not None) == st["want"], (f"{at}{i}", st)
+                    if "id" in st:
+                        attempts[st["id"]] = a
+            elif op == "attempt_spray":
+                for n in range(st["count"]):
+                    for _ in range(st["times"]):
+                        a = lim.attempt(limit_key(st["client"], f"{st['prefix']}{n}"))
+                        assert (a is not None) == st["want"], (f"{at}{i}", n, st)
+            elif op == "give_back":
+                attempts[st["id"]].give_back()
             elif op == "success":
                 lim.success(key)
             elif op == "advance":
@@ -51,6 +65,26 @@ def test_limiter_cases(c):
                 pytest.fail(f"unknown op {op}")
 
     run(c["steps"])
+
+
+@pytest.mark.parametrize("name, want", [("aon0829", 10), ("user{}", 50)])
+def test_limiter_burst(name, want):
+    """Every request passes or fails the check before the first one finishes its password hash (S-RATE-5)."""
+    requests = 100
+    lim, allowed, all_checked = Limiter(), [], threading.Barrier(requests, timeout=30)
+
+    def request(i):
+        a = lim.attempt(limit_key("203.0.113.9", name.format(i)))
+        all_checked.wait()                      # the hash: nobody has an answer before all have asked
+        if a is not None:
+            allowed.append(i)
+
+    threads = [threading.Thread(target=request, args=(i,)) for i in range(requests)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(allowed) == want
 
 
 def test_limiter_key_without_address():
