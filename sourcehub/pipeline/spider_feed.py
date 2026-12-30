@@ -329,14 +329,20 @@ def _save(site_key: str, home: str, products: list[dict], oldest: dt.datetime) -
                             _retire(session, leaving)
                             session.commit()
                         continue
+                    unpriced = _price(product)[0] is None
+                    if twin is not None and (twins.wait(twin) or (twin.is_active and twin.price_usd and unpriced)):
+                        # Our own offer stays: the crawl still updates it, or the feed would only blank its price.
+                        waiting += twins.wait(twin)
+                        no_price += unpriced
+                        if known is not None and known.is_active:
+                            _retire(session, [known])
+                            session.commit()
+                        continue
                     if twin is not None and known is None:
-                        if twins.wait(twin):
-                            waiting += 1
-                            continue
                         _take_over(session, twin, site_id, product)
                         known = twin
                     elif twin is not None and twin.is_active and not twins.crawled:
-                        _retire(session, [twin])  # The shop was turned on here again for a while.
+                        _retire(session, [twin])  # Both had it for a while.
                     raw = _raw_offer(product, site_key, home, known, collected)
                     if raw is None:
                         stats.skipped += 1

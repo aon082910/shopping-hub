@@ -169,6 +169,49 @@ def test_takeover() -> None:
     check("a listing that the feed marks as gone leaves", offers()[GONE[3]], [("dhgate", False, 24.0)])
 
 
+def crawl(pid, url, title, price) -> None:
+    with session_scope() as s:
+        ctx = IngestContext(s)
+        ingest_offer(ctx, RawOffer(site_key="dhgate", site_product_id=pid, url=SHOP + url, title=title, price_min=price))
+        ctx.close()
+
+
+def active(title) -> list:
+    return [o for o in offers().get(title, []) if o[1]]
+
+
+def test_no_price() -> None:
+    global crawled_here
+    print("\na feed without a usable price")
+    row = ("700000020", "/product/kettle/700000020.html", "/product/kettle/700000020.html", "Steel kettle")
+    crawl(row[0], row[1], row[3], 20.0)
+    crawled_here = True
+    new_run(feed(row, "k1", 15.0, currency=None))
+    check("Admin counts it before the shop is turned off", (source().waiting, source().no_price), (1, 1))
+    crawled_here = False
+    spider_feed.import_feed()
+    check("a good price is not replaced by none", active(row[3]), [("dhgate", True, 20.0)])
+    check("it is counted, and the list is not read every hour", (source().waiting, source().no_price), (0, 1))
+    shop["mapping"] += 1
+    new_run(feed(row, "k1", 15.0))
+    check("with a currency it moves", offers()[row[3]], [("feed-aaa", True, 15.0)])
+
+
+def test_feed_was_first() -> None:
+    global crawled_here
+    print("\na listing that the feed had before the crawl here found it")
+    row = ("700000021", "/product/scale/700000021.html", "/product/scale/700000021.html", "Kitchen scale")
+    crawled_here = True
+    new_run(feed(row, "s1", 8.0))
+    crawl(row[0], row[1], row[3], 9.0)
+    new_run(feed(row, "s1", 8.0))
+    check("shows once while the shop is crawled", active(row[3]), [("dhgate", True, 9.0)])
+    check("it waits", source().waiting, 1)
+    crawled_here = False
+    spider_feed.import_feed()
+    check("shows once after that, from the feed", active(row[3]), [("feed-aaa", True, 8.0)])
+
+
 def test_same_listing() -> None:
     print("\nwhich addresses are the same listing")
     find = getattr(spider_feed, "_listing_keys", lambda url: set())
@@ -242,7 +285,7 @@ def main() -> int:
     from sourcehub import health
 
     spider_feed.load_crawl_config = health.load_crawl_config = config
-    for test in (test_takeover, test_same_listing, test_pictures):
+    for test in (test_takeover, test_no_price, test_feed_was_first, test_same_listing, test_pictures):
         try:
             test()
         except Exception as e:
