@@ -212,11 +212,12 @@ def login(request: Request, username: str = Form(""), password: str = Form(""),
     if auth.ensure_setup():
         return RedirectResponse("/setup", status_code=303)
     client, _ = client_of(request)
-    result, user_id = auth.check_login(client, username, password)
+    result, user_id, attempt = auth.check_login(client, username, password)
     if result == STEP:  # S-2FA-5: no session until the code is right
         auth.end_session(request.cookies.get(COOKIE))
-        begun = auth.two.begin_step(client)
+        begun = auth.two.begin_step(client, counted=True)
         if begun.result == BUSY:  # too many second steps are waiting: no session, no token
+            attempt.give_back()
             return _page(request, "login", "Sign in", 503, next=safe_next(next), username=username,
                          error=begun.message)
         return _step_redirect(request, begun.token, safe_next(next))

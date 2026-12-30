@@ -81,7 +81,7 @@ class SecondStep:
         use_backup_code) and saves the new last step or the remaining backup codes.
 
         Returns (user, True) for a right code: the step is used up, make the session.
-        Returns (user, False) for a wrong code: count it in the limiter; after max_tries the step ends.
+        Returns (user, False) for a wrong code: a failed try for the limiter; after max_tries the step ends.
         Raises StepEndedError (ask for the password again) or StepBusyError (not a wrong try). An
         exception from fn is passed on; it is not a wrong try and the step stays.
         """

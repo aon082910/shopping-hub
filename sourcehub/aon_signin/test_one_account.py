@@ -13,7 +13,7 @@ import pytest
 
 pytest.importorskip("cryptography")
 
-from . import Limiter, limit_key, totp_code  # noqa: E402
+from . import SSO_LIMIT_NAME, Limiter, limit_key, totp_code  # noqa: E402
 from .one_account import (  # noqa: E402
     BLOCKED, BUSY, DONE, ENDED, LINKED, REFUSED, STEP, WRONG, SecondStepError, Security, SignIn2, qr_data_uri)
 from .seal import Sealer  # noqa: E402
@@ -171,6 +171,82 @@ def test_limiter_counts_the_password_until_the_code_is_right(sec):
         for _ in range(4):
             assert two.finish_step(CLIENT, out.token, "000000" if totp_code(secret) != "000000" else "111111").result == WRONG
     assert two.limiter.blocked(key)               # 2 x (1 + 4) = 10 tries in 15 minutes
+
+
+def test_a_try_counted_by_attempt_is_not_counted_twice(sec):
+    """S-RATE-5: the password handler called limiter.attempt, so begin_step only starts the step."""
+    turn_on(sec)
+    two = flow(sec)
+    key = limit_key(CLIENT, "aon0829")
+    for _ in range(10):
+        assert two.limiter.attempt(key) is not None
+        assert two.begin_step(CLIENT, counted=True).result == STEP
+    assert two.limiter.attempt(key) is None
+
+
+def test_a_burst_of_codes_gets_no_more_guesses_than_the_limit(sec):
+    """S-RATE-5: many pending steps, one code each at the same moment. All are asked before one is answered."""
+    turn_on(sec)
+    two = flow(sec)
+    tokens = [two.steps.begin("aon0829") for _ in range(40)]
+    guesses, go_on = [], threading.Event()
+    refused = threading.Semaphore(0)
+
+    def slow_check(code, backup_ok=True):
+        guesses.append(code)
+        go_on.wait(30)
+        return None
+
+    sec.check = slow_check
+
+    def request(token):
+        if two.finish_step(CLIENT, token, "000000").result == BLOCKED:
+            refused.release()
+
+    threads = [threading.Thread(target=request, args=(t,)) for t in tokens]
+    for t in threads:
+        t.start()
+    for _ in range(30):
+        if not refused.acquire(timeout=5):       # the old flow refuses nobody here
+            break
+    go_on.set()
+    for t in threads:
+        t.join()
+    assert len(guesses) == 10
+
+
+def test_no_answer_about_the_code_is_not_a_wrong_try(sec):
+    """S-RATE-5: busy, an ended step and an internal error give the try back."""
+    turn_on(sec)
+    two = flow(sec)
+    key = limit_key(CLIENT, "aon0829")
+    token = two.steps.begin("aon0829")
+
+    def broken(code, backup_ok=True):
+        assert two.finish_step(CLIENT, token, code).result == BUSY   # the same step again, while this one runs
+        two.steps.end(token)
+        raise SecondStepError("the state cannot be saved")
+
+    sec.check = broken
+    with pytest.raises(SecondStepError):
+        two.finish_step(CLIENT, token, "000000")
+    for _ in range(10):
+        assert two.limiter.attempt(key) is not None                  # all 10 tries are still there
+
+
+def test_an_error_at_the_callback_is_not_a_failed_sign_in(sec):
+    turn_on(sec)
+    two = flow(sec)
+    query, binding = sso_round(two)                                  # one try: the start (S-OIDC-10)
+
+    def broken():
+        raise SecondStepError("the state is damaged")
+
+    sec.oidc_key = broken
+    with pytest.raises(SecondStepError):
+        two.sso_finish(CLIENT, query, binding, None, False)
+    key = limit_key(CLIENT, SSO_LIMIT_NAME)
+    assert [two.limiter.attempt(key) is not None for _ in range(10)] == [True] * 9 + [False]
 
 
 def test_right_code_clears_the_counter(sec):
