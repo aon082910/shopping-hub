@@ -8,6 +8,9 @@ crawl:
   max_pages_per_keyword: 5
   request_timeout: 45
   retries: 3
+  # A finished full crawl retires listings that nobody has seen for this many days.
+  # 0 keeps them all, with the price they had.
+  retire_after_days: 30
 
   # Seed keywords crawled on every scheduled sweep. This is what populates the DB.
   keywords:
