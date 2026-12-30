@@ -43,7 +43,6 @@ from ..db.models import (
 from ..db.search import index_product
 from ..db.session import session_scope
 from ..scrapers import ADAPTERS, RawOffer, SiteAdapter, get_adapter
-from ..util.http import BlockedError
 from ..util.money import FxConverter
 from ..util.text import find_gtin, normalize_gtin, normalize_spec_key, truncate
 from .categories import Categorizer, recount_categories
@@ -701,9 +700,10 @@ def crawl_all(
     return out
 
 
-# After this many refusals in a row a site is left alone until the next refresh:
-# asking a bot check again and again only deepens the block.
-REFRESH_BLOCKS = 5
+# After this many refusals or dead connections in a row a site is left alone until the
+# next refresh: asking a bot check again only deepens the block, and a site that is down
+# takes a minute per offer to say so.
+REFRESH_GIVE_UP = 5
 
 
 def refresh_prices(
@@ -717,7 +717,7 @@ def refresh_prices(
     Much cheaper than a full crawl and safe to run every few hours. Each site gets a
     share of ``limit``, and an offer that fails goes to the back of its site's queue, so
     neither a site nor an offer that keeps failing holds up the rest. ``skipped`` counts
-    the offers that were not asked because their site refused.
+    the offers that were not asked because their site refused or did not answer.
     """
     cfg = load_crawl_config()
     cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=older_than_hours)
@@ -734,8 +734,8 @@ def refresh_prices(
 
 def _refresh_targets(
     cfg: CrawlConfig, site_keys: Sequence[str] | None, cutoff: dt.datetime, limit: int
-) -> dict[str, list[tuple[int, str, str]]]:
-    """{site: [(offer id, url, product id)]}, longest waiting first, ``limit`` in all."""
+) -> dict[str, list[tuple[int, str, str, str]]]:
+    """{site: [(offer id, url, product id, currency)]}, longest waiting first, ``limit`` in all."""
     # A site from a feed has no adapter to ask. A disabled site is asked only when it is
     # named, as with a crawl. Both are left out here and not after the limit, or their
     # offers would take the places of the others.
@@ -747,11 +747,11 @@ def _refresh_targets(
         (Offer.refresh_tried_at > Offer.last_seen, Offer.refresh_tried_at),
         else_=Offer.last_seen,
     )
-    queues: dict[str, list[tuple[int, str, str]]] = {}
+    queues: dict[str, list[tuple[int, str, str, str]]] = {}
     with session_scope() as session:
         for key in dict.fromkeys(keys):
             rows = session.execute(
-                select(Offer.id, Offer.url, Offer.site_product_id)
+                select(Offer.id, Offer.url, Offer.site_product_id, Offer.currency)
                 .join(Site, Site.id == Offer.site_id)
                 .where(Site.key == key, Offer.is_active.is_(True), waiting_since < cutoff)
                 .order_by(waiting_since)
@@ -774,18 +774,19 @@ def _refresh_targets(
 
 
 def _refresh_site(
-    site_key: str, rows: list[tuple[int, str, str]], cfg: CrawlConfig, stats: IngestStats
+    site_key: str, rows: list[tuple[int, str, str, str]], cfg: CrawlConfig, stats: IngestStats
 ) -> None:
-    ids = {pid: offer_id for offer_id, _, pid in rows}
+    ids = {pid: offer_id for offer_id, _, pid, _ in rows}
     reasons: Counter[str] = Counter()
-    updated = asked = blocks = 0
+    updated = asked = in_a_row = 0
     adapter = get_adapter(site_key, cfg)
     try:
         with session_scope() as session:
             ctx = IngestContext(session, cfg)
             answers = adapter.refresh_many([
-                RawOffer(site_key=site_key, site_product_id=pid, url=url, title="")
-                for _, url, pid in rows
+                RawOffer(site_key=site_key, site_product_id=pid, url=url, title="",
+                         currency=currency)
+                for _, url, pid, currency in rows
             ])
             try:
                 for known, raw in answers:
@@ -803,15 +804,15 @@ def _refresh_site(
                         # write lock is held while the next page loads.
                         session.commit()
                         updated += 1
-                        blocks = 0
+                        in_a_row = 0
                     except Exception as e:
                         session.rollback()
                         _mark_tried(session, offer_id)
                         session.commit()
                         reasons[_reason(e)] += 1
                         log.debug("[%s] refresh failed for %s: %s", site_key, known.site_product_id, e)
-                        blocks = blocks + 1 if isinstance(e, BlockedError) else 0
-                        if blocks >= REFRESH_BLOCKS:
+                        in_a_row = in_a_row + 1 if e is raw and _site_trouble(e) else 0
+                        if in_a_row >= REFRESH_GIVE_UP:
                             break
             finally:
                 answers.close()
@@ -837,6 +838,11 @@ def _mark_tried(session: Session, offer_id: int) -> None:
         .values(refresh_tried_at=dt.datetime.now(dt.timezone.utc))
         .execution_options(synchronize_session=False)
     )
+
+
+def _site_trouble(e: Exception) -> bool:
+    """Whether an adapter's error can be about the site, not just about this one listing."""
+    return not isinstance(e, LookupError) and getattr(e, "status", None) not in (404, 410)
 
 
 def _has_price(raw: RawOffer) -> bool:

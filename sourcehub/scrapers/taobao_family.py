@@ -297,10 +297,10 @@ class _AlibabaCNBase(SiteAdapter):
             html = self.browser.get_html(offer.url, wait_ms=2500)
         except (BlockedError, BrowserUnavailable) as e:
             log.warning("[%s] detail blocked for %s: %s", self.key, offer.url, e)
-            return offer
+            raise
         except Exception as e:
             log.warning("[%s] detail failed for %s: %s", self.key, offer.url, e)
-            return offer
+            raise
         self.parse_detail(html, offer)
         offer.detail_fetched = True
         return offer

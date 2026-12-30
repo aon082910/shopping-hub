@@ -13,6 +13,7 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -31,10 +32,10 @@ from sourcehub.config import CrawlConfig, get_settings  # noqa: E402
 from sourcehub.db.models import Offer, Site  # noqa: E402
 from sourcehub.db.session import init_db, session_scope  # noqa: E402
 from sourcehub.pipeline import ingest  # noqa: E402
-from sourcehub.scrapers import aliexpress  # noqa: E402
+from sourcehub.scrapers import aliexpress, get_adapter  # noqa: E402
 from sourcehub.scrapers.aliexpress import AliExpressAdapter  # noqa: E402
 from sourcehub.scrapers.base import RawOffer, SiteAdapter  # noqa: E402
-from sourcehub.util.http import BlockedError, Response  # noqa: E402
+from sourcehub.util.http import BlockedError, FetchError, Response  # noqa: E402
 
 get_settings.cache_clear()
 FAILS: list[str] = []
@@ -186,6 +187,25 @@ def main() -> int:
     stats = refresh({"dhgate": lambda r: priced(r) if int(r.site_product_id[1:]) % 4 == 3 else blocked(r)})
     check("all were asked", (len(ASKED), stats.updated, stats.errors), (12, 3, 9))
 
+    print("\na site that is down")
+    def down(raw):
+        raise FetchError(f"giving up on {raw.url}: timed out", None, raw.url)
+
+    def browser_timeout(raw):
+        raise TimeoutError("Page.goto: Timeout 45000ms exceeded")
+
+    def gone(raw):
+        raise FetchError(f"giving up on {raw.url}: HTTP 404", 404, raw.url)
+    for label, page, want in (("is left alone too, each try can take a minute", down, 5),
+                              ("also when it is a browser that waits", browser_timeout, 5),
+                              ("but listings that are gone do not stop the site", gone, 8),
+                              ("nor do pages without a price", lambda raw: raw, 8)):
+        reset()
+        for n in range(8):
+            add("dhgate", f"d{n}", 100 - n)
+        refresh({"dhgate": page})
+        check(label, len(ASKED), want)
+
     print("\na disabled site is not asked")
     reset()
     add("alibaba", "x", 1000)
@@ -218,6 +238,39 @@ def main() -> int:
           (70, 8, "AB-1234", "ships in 3 days"))
     check("title", d.title_raw, "Widget dhgate d")
     check("what it does say is taken", (d.price_usd, d.rating, d.in_stock, d.landed_cost_usd), (9.0, 4.9, True, 90.0))
+
+    print("\na page that does not name its currency")
+    reset()
+    add("dhgate", "d", 100, currency="EUR")
+    seen = []
+    refresh({"dhgate": lambda raw: seen.append(raw.currency) or priced(raw)})
+    check("the stored one is used, not USD", (seen, offer("dhgate", "d").currency), (["EUR"], "EUR"))
+
+    print("\nthe real adapters say why a page failed")
+    for key in ("dhgate", "ebay", "geekbuying", "madeinchina", "banggood", "chinavasion", "taobao"):
+        reset()
+        for n in range(7):
+            add(key, f"r{n}", 100 - n)
+        asked = []
+
+        def wall(url, **kw):
+            asked.append(url)
+            raise BlockedError("anti-bot challenge served", None, url)
+        cfg = CrawlConfig({"sites": {key: {"detail_driver": "browser"} if key == "taobao" else {}}})
+        real = ingest.get_adapter, ingest.load_crawl_config
+
+        def walled(k, c=None):
+            a = get_adapter(k, cfg)
+            a.fetch_html = wall
+            a._fetcher = a._browser = SimpleNamespace(get=wall, get_html=wall, close=lambda: None)
+            return a
+        ingest.get_adapter, ingest.load_crawl_config = walled, lambda: cfg
+        try:
+            stats = ingest.refresh_prices()
+        finally:
+            ingest.get_adapter, ingest.load_crawl_config = real
+        check(f"{key}: stops after five blocks and logs them",
+              (len(asked), stats.errors, any("5x BlockedError: anti-bot" in m for _, m in LOG.lines)), (5, 5, True))
 
     print("\none failed save")
     reset()

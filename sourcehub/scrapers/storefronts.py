@@ -154,7 +154,7 @@ class _StorefrontAdapter(SiteAdapter):
             body = self.fetch_html(offer.url, phase="detail")
         except Exception as e:
             log.debug("[%s] detail failed for %s: %s", self.key, offer.site_product_id, e)
-            return offer
+            raise
         tree = HTMLParser(body)
         self.apply_json_ld(offer, tree)
 
