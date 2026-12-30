@@ -599,9 +599,11 @@ def _run_sources(
 
                         for raw in enriched + passthrough:
                             try:
-                                existed = _offer_exists(session, ctx, raw)
+                                known = _known_offer(session, ctx, raw)
+                                _keep_known(raw, known)
+                                _keep_price(raw, known)
                                 ingest_offer(ctx, raw)
-                                if existed:
+                                if known is not None:
                                     run_stats.updated += 1
                                 else:
                                     run_stats.new += 1
@@ -966,8 +968,8 @@ def _has_price(raw: RawOffer) -> bool:
 def _keep_known(raw: RawOffer, offer: Offer | None) -> None:
     """Fill what a refresh result leaves out with what is stored.
 
-    A crawl has a search card to start from. A refresh has only the address, and saving
-    its result as it is would reset the minimum order to 1 and erase the seller.
+    A refresh has only the address, and a crawl often only the search card. Saving that as
+    it is would reset the minimum order to 1 and erase the seller and the part number.
     """
     if offer is None:
         return
@@ -983,6 +985,12 @@ def _keep_known(raw: RawOffer, offer: Offer | None) -> None:
                  "seller_url", "seller_years", "rating", "review_count", "orders_count"):
         if getattr(raw, name) is None:
             setattr(raw, name, getattr(offer, name))
+
+
+def _keep_price(raw: RawOffer, offer: Offer | None) -> None:
+    """Keep the stored price when a crawl found none, as a refresh does."""
+    if offer is not None and not _has_price(raw) and (offer.price_min or 0) > 0:
+        raw.price_min, raw.price_max, raw.currency = offer.price_min, offer.price_max, offer.currency
 
 
 def _reason(e: Exception) -> str:
@@ -1116,13 +1124,11 @@ def _needs_detail(session: Session, ctx: IngestContext, raw: RawOffer) -> bool:
     return age > dt.timedelta(days=max_age)
 
 
-def _offer_exists(session: Session, ctx: IngestContext, raw: RawOffer) -> bool:
+def _known_offer(session: Session, ctx: IngestContext, raw: RawOffer) -> Optional[Offer]:
     site = ctx.site(raw.site_key)
-    return bool(
-        session.scalar(
-            select(Offer.id).where(
-                Offer.site_id == site.id, Offer.site_product_id == str(raw.site_product_id)
-            )
+    return session.scalar(
+        select(Offer).where(
+            Offer.site_id == site.id, Offer.site_product_id == str(raw.site_product_id)
         )
     )
 
