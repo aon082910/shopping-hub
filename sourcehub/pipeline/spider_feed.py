@@ -349,6 +349,8 @@ def _import_all(result: ImportResult) -> None:
         with session_scope() as session:
             for source in session.scalars(select(FeedSource)).all():
                 source.listed = source.feed_id in ids
+                if not source.listed:
+                    source.error = None  # From an earlier check. That it is not listed says more.
         for one in listed:
             try:
                 if _import_site(client, one):

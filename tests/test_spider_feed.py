@@ -293,6 +293,9 @@ def run() -> int:
     spider_feed.import_feed()
     check("contact again brings the items back, without a new run", offer("11").is_active)
     kept = hub.sites.pop("aaa")
+    hub.down = True
+    spider_feed.import_feed()
+    hub.down = False
     spider_feed.import_feed()
     check("a site without its tick says so and keeps its items", (health().status, offer("11").is_active), ("not in feed", True))
     hub.sites["aaa"] = kept
