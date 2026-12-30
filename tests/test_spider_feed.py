@@ -353,7 +353,8 @@ def run() -> int:
     kept["url"] = "https://www.aliexpress.com/"
     spider_feed.import_feed()
     page = signed_in(app).get("/admin").text
-    check("shows the site and the address", "Proto Shop" in page and "http://spider.test:8788" in page)
+    check("shows the site", "Proto Shop" in page)
+    check("shows the address and that a key is set", page.count("http://spider.test:8788 &middot; key set"), 1)
     check("never the key", KEY in page, False)
     check("warns about the shop that is crawled twice", "also crawled here" in page)
     started = []
