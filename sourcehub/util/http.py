@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import logging
 import random
+import re
 import threading
 import time
 from dataclasses import dataclass, field
+from html import unescape
 from typing import Any, Optional
 from urllib.parse import urlparse
 
@@ -135,6 +137,27 @@ BLOCK_MARKERS = (
     "login.taobao.com", "verify.aliexpress", "slide to verify", "请输入验证码",
     "访问验证", "安全验证", "unusual traffic", "access denied",
 )
+
+
+_TITLE_RE = re.compile(r"<title[^>]*>\s*([^<]*)", re.IGNORECASE)
+_BOT_CHECK_RE = re.compile(
+    r"(?:let.s confirm you are human|just a moment|attention required|are you a robot|robot check|"
+    r"pardon our interruption|access denied|security check)\b", re.IGNORECASE)
+_ERROR_PAGE_RE = re.compile(r"error page \| ebay", re.IGNORECASE)
+
+
+def refuse_non_page(html: str) -> None:
+    """Raise when a shop answered with a bot check or its error page, sent as a normal page.
+
+    Goes by the start of the page title only, because a product text can hold any words.
+    """
+    found = _TITLE_RE.search(html[:20000])
+    title = unescape(found.group(1)).strip() if found else ""
+    if _BOT_CHECK_RE.match(title):
+        raise BlockedError("the shop answered with a bot check")
+    if _ERROR_PAGE_RE.match(title):
+        # eBay does this at random and the next page often works: about this listing only.
+        raise LookupError("the shop answered with its error page")
 
 
 class Fetcher:

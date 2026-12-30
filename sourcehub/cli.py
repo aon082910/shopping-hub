@@ -1162,6 +1162,22 @@ def cmd_split_placeholders(args) -> int:
     return 0
 
 
+def cmd_split_models(args) -> int:
+    """Separate close models that were joined, such as a K2 and a K2 Pro."""
+    from .pipeline.matching import split_close_models
+
+    with session_scope() as session:
+        n = split_close_models(session, load_crawl_config())
+        recount_categories(session)
+        if args.dry_run:
+            session.rollback()
+    print(f"{n['offers']} listings on {n['products']} products are another model; "
+          f"{n['split']} moved to another product.")
+    if args.dry_run:
+        print("Dry run: nothing was saved.")
+    return 0
+
+
 def cmd_rebuild_products(args) -> int:
     """Recompute every product's rollups (prices, counts, specs, title, image).
 
@@ -1632,6 +1648,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--dry-run", action="store_true",
                     help="report what would change without saving")
     sp.set_defaults(func=cmd_split_placeholders)
+
+    sm = sub.add_parser("split-models", help="separate close models, such as a K2 and a K2 Pro")
+    sm.add_argument("--dry-run", action="store_true",
+                    help="report what would change without saving")
+    sm.set_defaults(func=cmd_split_models)
 
     me = sub.add_parser(
         "match-explain",

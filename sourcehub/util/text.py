@@ -125,6 +125,43 @@ def codes_conflict(a: set[str], b: set[str]) -> bool:
     return not any(x.startswith(y) or y.startswith(x) for x in a for y in b)
 
 
+# "Mini" and "Air" are left out: sellers use them as plain adjectives ("A9 WiFi Mini Camera").
+_VARIANT_WORDS = {"pro", "max", "plus", "ultra", "lite", "se"}
+_MODEL_TOKEN_RE = re.compile(r"[^\s(),/;|]+")
+_MEASURE_RE = re.compile(
+    r"^\d+(?:k|w|v|a|p|x|g|l|gb|tb|mb|mah|ah|wh|hz|mhz|ghz|mm|cm|kg|ml|ft|in|inch|fps|pcs?|leds?|"
+    r"bit|core|mp|ch|st|nd|rd|th)$"
+)
+
+
+def _model_variants(title: str | None) -> dict[str, set[frozenset[str]]]:
+    """{"k2": {{"pro"}}} for "Creality K2 Pro Combo": the words right behind each model."""
+    out: dict[str, set[frozenset[str]]] = {}
+    text = clean(title).lower()
+    tokens = [(m.group(), m.end()) for m in _MODEL_TOKEN_RE.finditer(text)]
+    for i, (token, end) in enumerate(tokens):
+        base = token.rstrip("+")
+        if not re.fullmatch(r"(?=.*\d)(?=.*[a-z])[a-z0-9-]+", base) or _MEASURE_RE.match(base):
+            continue
+        words = {"plus"} if token.endswith("+") else set()
+        for word, word_end in tokens[i + 1:]:
+            # Only a space in between: "R2544 (Max 3.7GHz)" is no R2544 Max.
+            if word not in _VARIANT_WORDS or text[end:word_end].strip() != word:
+                break
+            words.add(word)
+            end = word_end
+        out.setdefault(base, set()).add(frozenset(words))
+    return out
+
+
+def variants_conflict(a: str | None, b: str | None) -> bool:
+    """True when two titles name the same model with different additions: K2 and K2 Pro."""
+    va, vb = _model_variants(a), _model_variants(b)
+    if len(va) > 3 or len(vb) > 3:  # A list of phones that a case fits, not a model.
+        return False
+    return any(len(va[k]) == len(vb[k]) == 1 and va[k] != vb[k] for k in va.keys() & vb.keys())
+
+
 def normalize_gtin(value: str | None) -> str | None:
     """Normalize any UPC-A/EAN-8/EAN-13 to a 14-digit GTIN, checksum-validated."""
     if not value:
