@@ -1163,15 +1163,15 @@ def cmd_split_placeholders(args) -> int:
 
 
 def cmd_split_models(args) -> int:
-    """Separate close models that were joined, such as a K2 and a K2 Pro."""
+    """Separate what was joined wrongly: close models, or by a part number that is none."""
     from .pipeline.matching import split_close_models
 
     with session_scope() as session:
-        n = split_close_models(session, load_crawl_config())
+        n = split_close_models(session, load_crawl_config(), commit=not args.dry_run)
         recount_categories(session)
         if args.dry_run:
             session.rollback()
-    print(f"{n['offers']} listings on {n['products']} products are another model; "
+    print(f"{n['offers']} listings on {n['products']} products do not belong there; "
           f"{n['split']} moved to another product.")
     if args.dry_run:
         print("Dry run: nothing was saved.")
@@ -1649,7 +1649,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="report what would change without saving")
     sp.set_defaults(func=cmd_split_placeholders)
 
-    sm = sub.add_parser("split-models", help="separate close models, such as a K2 and a K2 Pro")
+    sm = sub.add_parser("split-models", help="separate close models, and listings joined by a part number such as \"Does not apply\"")
     sm.add_argument("--dry-run", action="store_true",
                     help="report what would change without saving")
     sm.set_defaults(func=cmd_split_models)

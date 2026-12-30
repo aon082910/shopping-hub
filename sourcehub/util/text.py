@@ -162,6 +162,40 @@ def variants_conflict(a: str | None, b: str | None) -> bool:
     return any(len(va[k]) == len(vb[k]) == 1 and va[k] != vb[k] for k in va.keys() & vb.keys())
 
 
+# What sellers type into a field that has to be filled in.
+_NO_VALUE = {
+    "", "no", "na", "n a", "none", "null", "generic", "no brand", "nobrand", "brand", "branded", "oem", "odm",
+    "unbranded", "unbranded generic", "other", "others", "unknown", "universal", "doesnotapply", "not specified",
+    "not applicable", "see description", "details in description",
+}
+_NO_VALUE_RE = re.compile(r"^(?:does|dose|do) not app|^does ?n.?t app")
+# Materials, formats and words for the kind of thing. With only these it is no part number.
+_NO_PART_WORDS = {"h264", "h265", "usb2", "usb3", "wifi6"}
+_AMOUNT_RE = re.compile(
+    r"^\d+(?:\.\d+)?(?:k|w|v|a|p|x|g|l|gb|tb|mb|mah|ah|wh|hz|ghz|mm|cm|m|kg|ml|ft|in|inch|fps|pcs?|leds?|bit|ch|mp)?$"
+)
+
+
+def no_value(value: str | None) -> bool:
+    """True for a brand or part number that says there is none: "Does not apply", "no Brand"."""
+    plain = " ".join(re.findall(r"[a-z0-9]+", clean(value).lower()))
+    return plain in _NO_VALUE or bool(_NO_VALUE_RE.match(plain))
+
+
+def names_a_product(brand: str | None, mpn: str | None) -> bool:
+    """Whether brand and part number together can stand for one product.
+
+    A part number has a word with a digit in it that is not just an amount: "PLA-1KG" and "1080P"
+    are on many products, "ST-862D" is on one. Long texts are a description in the wrong field.
+    """
+    if no_value(brand) or no_value(mpn) or len(mpn or "") > 60:
+        return False
+    words = re.findall(r"[a-z0-9]+(?:\.[a-z0-9]+)*", clean(mpn).lower())
+    return any(
+        re.search(r"\d", word) and not _AMOUNT_RE.match(word) and word not in _NO_PART_WORDS for word in words
+    )
+
+
 def normalize_gtin(value: str | None) -> str | None:
     """Normalize any UPC-A/EAN-8/EAN-13 to a 14-digit GTIN, checksum-validated."""
     if not value:

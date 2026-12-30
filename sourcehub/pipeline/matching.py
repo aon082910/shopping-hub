@@ -50,6 +50,8 @@ from ..db.models import (
 from ..util.text import (
     codes_conflict,
     extract_model_codes,
+    names_a_product,
+    no_value,
     normalize_spec_key,
     normalize_title,
     title_tokens,
@@ -136,7 +138,7 @@ class MatchEngine:
             elif hit:
                 return MatchResult(hit, 1.0, "gtin", {"gtin": offer.gtin})
 
-        if offer.mpn and offer.brand:
+        if names_a_product(offer.brand, offer.mpn):
             hit = self.session.scalar(
                 select(CanonicalProduct).where(
                     func.lower(CanonicalProduct.mpn) == offer.mpn.lower(),
@@ -199,7 +201,7 @@ class MatchEngine:
         gtin_hit = bool(offer.gtin and target.gtin and offer.gtin == target.gtin)
         gtin_conflict = bool(offer.gtin and target.gtin and offer.gtin != target.gtin)
         mpn_hit = bool(
-            offer.mpn and offer.brand and target.mpn and target.brand
+            names_a_product(offer.brand, offer.mpn) and target.mpn and target.brand
             and offer.mpn.lower() == target.mpn.lower()
             and offer.brand.lower() == target.brand.lower()
         )
@@ -278,9 +280,9 @@ class MatchEngine:
         product = CanonicalProduct(
             slug=slug,
             title_en=title[:512],
-            brand=offer.brand,
-            model=offer.model,
-            mpn=offer.mpn,
+            brand=None if no_value(offer.brand) else offer.brand,
+            model=None if no_value(offer.model) else offer.model,
+            mpn=None if no_value(offer.mpn) else offer.mpn,
             gtin=offer.gtin,
             description_en=offer.description_en or offer.description_raw,
             specs={},
@@ -752,8 +754,15 @@ def split_placeholder_matches(session: Session, config: CrawlConfig | None = Non
     return counts
 
 
-def split_close_models(session: Session, config: CrawlConfig | None = None) -> dict[str, int]:
-    """Take a K2 off the page of the K2 Pro, for merges from before the matcher told them apart."""
+def split_close_models(
+    session: Session, config: CrawlConfig | None = None, *, commit: bool = False
+) -> dict[str, int]:
+    """Undo merges that the matcher would not make today: a K2 on the page of the K2 Pro, and
+    listings that share nothing but a part number such as "Does not apply".
+
+    With ``commit`` every step is saved at once: hundreds of listings take minutes, and nothing
+    else can write to the database during one long transaction.
+    """
     rows = session.execute(
         select(Offer, CanonicalProduct.title_en)
         .join(CanonicalProduct, CanonicalProduct.id == Offer.canonical_id)
@@ -771,12 +780,19 @@ def split_close_models(session: Session, config: CrawlConfig | None = None) -> d
         )
     }
     loose = [o for o, title in rows
-             if variants_conflict(o.title_en or o.title_raw, first.get(o.canonical_id, title))]
-    return {"offers": len(loose), "products": len({o.canonical_id for o in loose}),
-            "split": _match_again(session, loose, config)}
+             if variants_conflict(o.title_en or o.title_raw, first.get(o.canonical_id, title))
+             or (o.match_method == "brand_mpn" and not names_a_product(o.brand, o.mpn))]
+    # Taken off by a run that was interrupted: no product, but still the method that gave them one.
+    loose += session.scalars(select(Offer).where(
+        Offer.is_active.is_(True), Offer.canonical_id.is_(None), Offer.match_method.is_not(None))).all()
+    products = len({o.canonical_id for o in loose if o.canonical_id})
+    return {"offers": len(loose), "products": products,
+            "split": _match_again(session, loose, config, commit=commit)}
 
 
-def _match_again(session: Session, loose: list[Offer], config: CrawlConfig | None) -> int:
+def _match_again(
+    session: Session, loose: list[Offer], config: CrawlConfig | None, *, commit: bool = False
+) -> int:
     """Take offers off their products and match them anew. Returns how many ended elsewhere."""
     from ..db.search import index_product
     from .categories import Categorizer
@@ -788,7 +804,7 @@ def _match_again(session: Session, loose: list[Offer], config: CrawlConfig | Non
 
     # A product keeps the first brand, model and so on that it was given, here possibly by
     # an offer that has just left. Clear them; the rebuild takes them from who is left.
-    for product_id in dict.fromkeys(home.values()):
+    for product_id in dict.fromkeys(i for i in home.values() if i):
         product = session.get(CanonicalProduct, product_id)
         if product is None:
             continue
@@ -797,6 +813,8 @@ def _match_again(session: Session, loose: list[Offer], config: CrawlConfig | Non
         rebuild_product(session, product)
         index_product(session, product)
     session.flush()
+    if commit:
+        session.commit()
 
     engine = MatchEngine(session, config)
     categorizer = Categorizer(session)
@@ -812,6 +830,8 @@ def _match_again(session: Session, loose: list[Offer], config: CrawlConfig | Non
                 product.category_id = category.id
         session.flush()
         index_product(session, product)
+        if commit:
+            session.commit()
 
     return sum(o.canonical_id != home[o.id] for o in loose)
 
@@ -880,10 +900,13 @@ def rebuild_product(session: Session, product: CanonicalProduct) -> None:
     }
 
     # --- identity fields: first non-null wins, preferring verified suppliers ----
+    for name in ("brand", "model", "mpn"):
+        if no_value(getattr(product, name)):
+            setattr(product, name, None)
     for offer in sorted(offers, key=lambda o: (not o.is_verified_supplier, o.id)):
-        product.brand = product.brand or offer.brand
-        product.model = product.model or offer.model
-        product.mpn = product.mpn or offer.mpn
+        for name in ("brand", "model", "mpn"):
+            if not getattr(product, name) and not no_value(getattr(offer, name)):
+                setattr(product, name, getattr(offer, name))
         product.gtin = product.gtin or offer.gtin
         if not product.description_en:
             product.description_en = offer.description_en or offer.description_raw
