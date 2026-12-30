@@ -47,7 +47,9 @@ def symbol_to_currency(symbol: str | None) -> Optional[str]:
     return _SYMBOL_LOOKUP.get(symbol.replace(" ", "").replace(" ", "").lower())
 
 
-_NUM = r"\d{1,3}(?:[,.]\d{3})*(?:[.,]\d{1,4})?|\d+(?:[.,]\d{1,4})?"
+# Grouped thousands ("1,234.56") or plain digits ("1234.56"). The first form needs at least
+# one group and may not stop inside a number, or "1034.70" would be read as 103 and 4.70.
+_NUM = r"(?:\d{1,3}(?:[,.]\d{3})+(?:[.,]\d{1,4})?(?!\d)|\d+(?:[.,]\d{1,4})?)"
 _SYM = r"US\s?\$|R\$|A\$|C\$|HK\$|NT\$|S\$|\$|¥|￥|€|£|₽|₩|₹"
 _CODE = r"USD|CNY|RMB|EUR|GBP|JPY|KRW|RUB|INR|BRL|AUD|CAD|HKD|TWD|SGD|MAD|Dh"
 # Currency can lead ("$12.34", "US $2.10") or trail ("12,34 €", "129 MAD", "45 Dh").

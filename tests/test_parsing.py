@@ -63,6 +63,21 @@ def test_prices() -> None:
     check("explicit symbol beats site default",
           parse_price("US $5.00", "MAD"), (5.0, None, "USD"))
 
+    # Regression, found on Geekbuying: the number pattern stopped after three digits when
+    # no comma followed, so "1034.70 USD" was saved as 4.70 and "$1034.70" as 4.70 - 103.
+    check("1000 and up, trailing code", parse_price("1034.70 USD"), (1034.7, None, "USD"))
+    check("1000 and up, leading symbol", parse_price("US $1034.70"), (1034.7, None, "USD"))
+    check("1000 and up, no decimals", parse_price("12500 CNY"), (12500.0, None, "CNY"))
+    check("five digits with decimals", parse_price("¥12500.50"), (12500.5, None, "CNY"))
+    check("seven digits", parse_price("1034000 KRW"), (1034000.0, None, "KRW"))
+    check("comma decimals", parse_price("1034,70 €"), (1034.7, None, "EUR"))
+    check("range of both", parse_price("$999.00 - $1034.70"), (999.0, 1034.7, "USD"))
+    check("range, one symbol", parse_price("US $1034.70 - 2050.10"), (1034.7, 2050.1, "USD"))
+    check("millions with commas", parse_price("$1,234,567.89"), (1234567.89, None, "USD"))
+    check("european thousands", parse_price("1.034,70 €"), (1034.7, None, "EUR"))
+    check("three decimals", parse_price("$0.125"), (0.125, None, "USD"))
+    check("four decimals", parse_price("$0.0125"), (0.0125, None, "USD"))
+
 
 def test_moq() -> None:
     print("\nMOQ")
@@ -85,6 +100,8 @@ def test_tiers() -> None:
         check("tier 2", (tiers[1]["min_qty"], tiers[1]["max_qty"], tiers[1]["price"]),
               (100, 999, 2.1))
         check("tier 3 price", tiers[2]["price"], 1.9)
+    big = parse_tiers("1 - 9 Pieces $1034.70  10 - 99 Pieces $1020.10")
+    check("tiers of 1000 and up", [t["price"] for t in big], [1034.7, 1020.1])
 
 
 def test_gtin() -> None:
