@@ -309,6 +309,7 @@ schedule:
   # APScheduler cron expressions.
   full_crawl: "0 3 * * *"        # 03:00 daily - full keyword sweep
   refresh_prices: "0 */6 * * *"  # every 6h - re-price known offers only
+  spider_feed: "20 * * * *"      # hourly - look for new runs in Spider-Hub (when set up)
   fx_rates: "30 2 * * *"         # daily FX refresh
   rematch: "0 5 * * 0"           # weekly re-run of the matcher over unmatched offers
   health_check: "0 7 * * *"      # daily adapter health log

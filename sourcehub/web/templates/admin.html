@@ -59,12 +59,14 @@
     <tbody>
       {% for r in health %}
       {% set s = site_by_key.get(r.site_key) %}
-      <tr class="{{ 'row-off' if r.status in ('idle', 'disabled') }}">
+      <tr class="{{ 'row-off' if r.status in ('idle', 'disabled', 'waiting') }}">
         <td>{{ r.site_name }}
           {% if s and s.needs_agent %}<span class="tag tag-warn">agent needed</span>{% endif %}
-          <div class="small muted">{{ r.detail }}</div></td>
+          {% if r.also_crawled %}<span class="tag tag-warn">also crawled here</span>{% endif %}
+          <div class="small muted">{{ r.detail }}</div>
+          {% if r.also_crawled %}<div class="small muted">Same shop as {{ r.also_crawled }}: every product shows twice. Untick it in Spider-Hub, or turn {{ r.also_crawled }} off here.</div>{% endif %}</td>
         <td>
-          {% if r.status in ('broken', 'drifted', 'blocked', 'degraded') %}<span class="tag tag-warn">{{ r.status }}</span>
+          {% if r.status in ('broken', 'drifted', 'blocked', 'degraded', 'failed', 'not in feed') %}<span class="tag tag-warn">{{ r.status }}</span>
           {% else %}{{ r.status }}{% endif %}
         </td>
         <td class="hide-sm">
@@ -76,7 +78,8 @@
         <td class="num hide-sm">{% if r.recent_runs %}{{ '%.0f'|format(r.baseline_avg) }}{% else %}<span class="dash">&mdash;</span>{% endif %}</td>
         <td class="num">{{ '{:,}'.format(r.active_offers) }}</td>
         <td class="cell-action">
-          {% if r.site_key in crawling %}
+          {% if r.from_feed %}
+          {% elif r.site_key in crawling %}
             <span class="muted small">crawling&hellip;</span>
           {% elif r.status != 'disabled' %}
             <form method="post" action="/admin/crawl/{{ r.site_key }}">
@@ -89,6 +92,31 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
+</section>
+
+<section class="box{{ ' box-warn' if feed.configured and (feed.problem or feed.error) }}" id="spider-hub">
+  <div class="box-head">
+    <h2>Spider-Hub</h2>
+    <small>shops that Spider-Hub collects; new runs are read every hour</small>
+  </div>
+  <div class="box-body actions-row">
+    {% if feed.configured %}
+    <span>
+      {% if feed.problem %}{{ feed.problem }}
+      {% else %}
+        {{ feed.url }} &middot; key set &middot;
+        {% if feed.checked %}checked {{ feed.checked.strftime('%Y-%m-%d %H:%M') }}{% else %}not checked since the start{% endif %}
+        {% if feed.error %}<br>{{ feed.error }}{% endif %}
+      {% endif %}
+    </span>
+    {% if feed.running %}<span class="muted small">importing&hellip;</span>
+    {% elif not feed.problem %}
+    <form method="post" action="/admin/feed/import"><button class="btn" type="submit">Import now</button></form>
+    {% endif %}
+    {% else %}
+    <span class="muted">Not connected. Address: {{ 'set' if feed.url_set else 'not set' }}, key: {{ 'set' if feed.key_set else 'not set' }}.</span>
+    {% endif %}
   </div>
 </section>
 

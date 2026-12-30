@@ -1,10 +1,11 @@
 """Background scheduler — this is what makes the catalog update itself.
 
-Six jobs, all cron expressions from ``config.yaml``:
+Seven jobs, all cron expressions from ``config.yaml``:
 
     full_crawl      sweep every enabled site for every seed keyword; new listings
                     are ingested with images and translated automatically
     refresh_prices  re-price known listings without re-running discovery (cheap)
+    spider_feed     read new runs from Spider-Hub, when its address and key are set
     fx_rates        refresh currency conversion
     rematch         retry matching on listings that never found a sibling, since a
                     product crawled today may be the missing match for one from
@@ -57,6 +58,18 @@ def job_refresh_prices() -> None:
     log.info("scheduled: price refresh starting")
     stats = refresh_prices(older_than_hours=6, limit=800)
     log.info("scheduled: price refresh done, %s", stats)
+
+
+def job_spider_feed() -> None:
+    from .pipeline.spider_feed import configured, import_feed
+
+    if not configured():
+        return
+    result = import_feed()
+    if result.error:
+        log.error("scheduled: Spider-Hub: %s", result.error)
+    if result.imported:
+        log.info("scheduled: read from Spider-Hub: %s", ", ".join(result.imported))
 
 
 def job_fx() -> None:
@@ -118,6 +131,7 @@ def build_scheduler() -> BackgroundScheduler:
     jobs = [
         ("full_crawl", cfg.get("full_crawl", "0 3 * * *"), job_full_crawl),
         ("refresh_prices", cfg.get("refresh_prices", "0 */6 * * *"), job_refresh_prices),
+        ("spider_feed", cfg.get("spider_feed", "20 * * * *"), job_spider_feed),
         ("fx_rates", cfg.get("fx_rates", "30 2 * * *"), job_fx),
         ("rematch", cfg.get("rematch", "0 5 * * 0"), job_rematch),
         ("health_check", cfg.get("health_check", "0 7 * * *"), job_health_check),

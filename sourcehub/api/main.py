@@ -43,6 +43,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..agents import agent_notice, build_agent_links, estimate_agent_total
 from ..config import get_settings
 from ..duty import load_duty_table
+from ..pipeline import spider_feed
 from ..pipeline.manual_crawl import running_sites, start_full_crawl
 from ..pipeline.ondemand import crawl_status, request_crawl
 from ..pipeline.breakeven import analyse
@@ -55,6 +56,7 @@ from ..db.models import (
     CanonicalProduct,
     Category,
     CrawlRun,
+    FeedSource,
     Image,
     MatchRejection,
     MatchReview,
@@ -1403,6 +1405,7 @@ def admin(request: Request, session: Session = Depends(db),
             "stats": _stats(session),
             "sites": _site_rows(session),
             "crawling": running_sites(),
+            "feed": spider_feed.connection_info(),
             "categories": category_tree(session),
             "filters": _filters(request),
         },
@@ -1430,8 +1433,18 @@ def trigger_crawl(site_key: str, session: Session = Depends(db),
                    _origin: None = Depends(require_same_origin)):
     if session.scalar(select(Site).where(Site.key == site_key)) is None:
         raise HTTPException(404, "No such site")
-    start_full_crawl(site_key)
+    if session.scalar(select(FeedSource).where(FeedSource.feed_id == site_key.removeprefix("feed-"))):
+        spider_feed.start_import()  # It has no adapter; its data comes from Spider-Hub.
+    else:
+        start_full_crawl(site_key)
     return RedirectResponse("/admin", status_code=303)
+
+
+@app.post("/admin/feed/import")
+def trigger_feed_import(_auth: None = Depends(require_admin),
+                        _origin: None = Depends(require_same_origin)):
+    spider_feed.start_import()
+    return RedirectResponse("/admin#spider-hub", status_code=303)
 
 
 @app.post("/admin/review/{review_id}/{action}")

@@ -16,6 +16,7 @@ may raise; the ingest loop catches and marks the offer stale.
 
 from __future__ import annotations
 
+import datetime as dt
 import logging
 import re
 from abc import ABC, abstractmethod
@@ -104,6 +105,8 @@ class RawOffer:
     category_path: Optional[str] = None
     in_stock: bool = True
     detail_fetched: bool = False
+    # When the shop was seen with this listing, if that was not just now.
+    seen_at: Optional[dt.datetime] = None
     raw: dict[str, Any] = field(default_factory=dict)
 
     def add_variant(self, sku: str, name: str, price: Optional[float] = None,

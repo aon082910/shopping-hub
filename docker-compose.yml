@@ -26,6 +26,8 @@ services:
       # EBAY_CLIENT_ID: ""
       # EBAY_CLIENT_SECRET: ""
       # SOURCEHUB_PROXY: ""
+      # SPIDERHUB_URL: ""
+      # SPIDERHUB_APP_KEY: ""
     # Chromium writes a lot to /dev/shm; the 64MB Docker default makes it crash on
     # heavy pages, which shows up as random blank results from browser-rendered sites.
     shm_size: 1gb

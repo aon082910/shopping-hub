@@ -533,6 +533,30 @@ class CrawlRun(Base):
     healed: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
+class FeedSource(Base):
+    """A site of Spider-Hub, and what was read of it last (pipeline/spider_feed.py)."""
+
+    __tablename__ = "feed_sources"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    feed_id: Mapped[str] = mapped_column(String(32), unique=True)  # Spider-Hub's id of the site
+    name: Mapped[str] = mapped_column(String(120), default="")
+    url: Mapped[str] = mapped_column(String(255), default="")
+    # What was read last. All three are compared for "different", never for "higher".
+    run: Mapped[Optional[int]] = mapped_column(Integer)
+    saved: Mapped[Optional[int]] = mapped_column(Integer)      # when Spider-Hub saved it, Unix time
+    mapping: Mapped[Optional[int]] = mapped_column(Integer)
+    last_ok_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
+    listed: Mapped[bool] = mapped_column(Boolean, default=True)  # False: the key may not read it any more
+    error: Mapped[Optional[str]] = mapped_column(String(255))
+    no_price: Mapped[int] = mapped_column(Integer, default=0)
+    failed: Mapped[int] = mapped_column(Integer, default=0)
+
+    @property
+    def site_key(self) -> str:
+        return f"feed-{self.feed_id}"[:32]
+
+
 class SearchDemand(Base):
     """A keyword someone searched for, and what we did about it.
 
