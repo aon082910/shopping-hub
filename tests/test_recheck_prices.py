@@ -24,6 +24,7 @@ from sourcehub.db.models import CanonicalProduct, Offer, PriceTier, Site  # noqa
 from sourcehub.db.session import init_db, session_scope  # noqa: E402
 from sourcehub.pipeline import ingest  # noqa: E402
 from sourcehub.pipeline.matching import rebuild_product  # noqa: E402
+from sourcehub.scrapers.base import NotListed  # noqa: E402
 
 FAILS: list[str] = []
 
@@ -46,7 +47,7 @@ class Shop:
                 o.price_min = 7.49
                 yield o, o
             else:
-                yield o, LookupError("not in the API answer") if o.site_product_id == "b" else OSError("timeout")
+                yield o, NotListed("not in the API answer") if o.site_product_id == "b" else KeyError("broken answer")
 
     def close(self):
         pass

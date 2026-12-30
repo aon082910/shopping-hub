@@ -45,6 +45,7 @@ from ..db.models import (
 from ..db.search import index_product
 from ..db.session import session_scope
 from ..scrapers import ADAPTERS, RawOffer, SiteAdapter, get_adapter
+from ..scrapers.base import NotListed
 from ..util.money import FxConverter
 from ..util.text import find_gtin, normalize_gtin, normalize_spec_key, truncate
 from .categories import Categorizer, recount_categories
@@ -1068,7 +1069,7 @@ def recheck_prices(site_key: str, prices: Sequence[float], *, dry_run: bool = Fa
             ]):
                 offer = session.get(Offer, ids[known.site_product_id])
                 try:
-                    if isinstance(raw, LookupError):
+                    if isinstance(raw, NotListed):
                         _clear_price(session, offer)
                         n["cleared"] += 1
                     elif isinstance(raw, Exception) or not _has_price(raw):

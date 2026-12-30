@@ -25,7 +25,7 @@ from ..config import get_settings
 from ..util.http import FetchError
 from ..util.money import parse_price
 from ..util.text import clean
-from .base import RawOffer, RawSpec, SiteAdapter
+from .base import NotListed, RawOffer, RawSpec, SiteAdapter
 
 log = logging.getLogger(__name__)
 
@@ -320,7 +320,7 @@ class AliExpressAdapter(SiteAdapter):
                     yield offer, e
                 continue
             for offer in batch:
-                yield offer, found.get(offer.site_product_id) or LookupError("not in the API answer")
+                yield offer, found.get(offer.site_product_id) or NotListed("not in the API answer")
 
     def _products_by_id(self, ids: list[str]) -> dict[str, RawOffer]:
         s = get_settings()
