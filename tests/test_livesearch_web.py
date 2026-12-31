@@ -168,7 +168,7 @@ def test_untrusted_proxy_shares_one_budget():
 
 
 def test_old_setting_is_reported():
-    """SHOPPINGHUB_TRUST_PROXY no longer does anything; a leftover value is logged, not trusted."""
+    """SOURCEHUB_TRUST_PROXY no longer does anything; a leftover value is logged, not trusted."""
     settings = api_main.get_settings()
     original = settings.shoppinghub_trust_proxy
     seen: list[str] = []
@@ -187,11 +187,11 @@ def test_old_setting_is_reported():
         settings.shoppinghub_trust_proxy = original
         logging.getLogger("shoppinghub.auth").removeHandler(handler)
 
-    assert any("SHOPPINGHUB_TRUST_PROXY is no longer used" in m for m in seen), seen
+    assert any("SOURCEHUB_TRUST_PROXY is no longer used" in m for m in seen), seen
     assert not proxies.trusted("10.0.0.1") and not proxies.trusted("127.0.0.1"), (
         "the old setting must not trust anything"
     )
-    print("  a leftover SHOPPINGHUB_TRUST_PROXY is logged and trusts nothing")
+    print("  a leftover SOURCEHUB_TRUST_PROXY is logged and trusts nothing")
 
 
 if __name__ == "__main__":

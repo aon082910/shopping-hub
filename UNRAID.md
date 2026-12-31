@@ -101,7 +101,7 @@ Add these variables:
 | Variable | Value | Why |
 |---|---|---|
 | `AUTH_USERNAME` | `aon0829` | The sign-in account's name. No password ships: see **First login** below |
-| `TRUSTED_PROXIES` | *(empty)* | List the Cloudflare tunnel or reverse proxy (SWAG/NPM) that sends `X-Forwarded-For`. **Set it behind a tunnel or proxy** (AoN Sign-In S-RATE-4): 50 failed sign-ins in 15 minutes from one client address block that address for every user name, and with it empty every visitor has the proxy's address, so 50 wrong tries by anyone lock everyone out for up to 15 minutes. List the address the tunnel's or proxy's requests arrive from (look at `client=` in a sign-in log line); the proxy must send `X-Forwarded-For`. Sign-in and the live-search rate limit both read the caller's address through it. Replaces `SHOPPINGHUB_TRUST_PROXY`, which is ignored since 1.3.7 |
+| `TRUSTED_PROXIES` | *(empty)* | List the Cloudflare tunnel or reverse proxy (SWAG/NPM) that sends `X-Forwarded-For`. **Set it behind a tunnel or proxy** (AoN Sign-In S-RATE-4): 50 failed sign-ins in 15 minutes from one client address block that address for every user name, and with it empty every visitor has the proxy's address, so 50 wrong tries by anyone lock everyone out for up to 15 minutes. List the address the tunnel's or proxy's requests arrive from (look at `client=` in a sign-in log line); the proxy must send `X-Forwarded-For`. Sign-in and the live-search rate limit both read the caller's address through it. Replaces `SOURCEHUB_TRUST_PROXY`, which is ignored since 1.3.7 |
 | `TZ` | `America/New_York` | The crawl schedule is interpreted in this zone |
 | `PUID` | `99` | Unraid's `nobody` -- keeps appdata editable from the host |
 | `PGID` | `100` | Unraid's `users` |
@@ -153,7 +153,7 @@ container also prints a new code while the password is not set.
 Back up `/config/db/signin.key` with the database: it unlocks the authenticator secret of
 the optional second step (**Account -> Sign-in security**).
 
-`SHOPPINGHUB_ADMIN_TOKEN` from older versions is ignored now. Remove it from the template.
+`SOURCEHUB_ADMIN_TOKEN` from older versions is ignored now. Remove it from the template.
 
 ### 2. `--shm-size=1g` -- or browser-rendered sites go blank
 

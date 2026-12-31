@@ -62,7 +62,7 @@ def proxies() -> Proxies:
         for entry in bad:
             log.warning("TRUSTED_PROXIES: ignoring %r (not an IP or CIDR)", entry)
         if get_settings().shoppinghub_trust_proxy:
-            log.warning("SHOPPINGHUB_TRUST_PROXY is no longer used; list your reverse proxy "
+            log.warning("SOURCEHUB_TRUST_PROXY is no longer used; list your reverse proxy "
                         "in TRUSTED_PROXIES")
         _proxies = p
     return _proxies

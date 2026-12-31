@@ -101,7 +101,7 @@ async def lifespan(_app: FastAPI):
     init_db()
     if env("ADMIN_TOKEN"):
         # The shared admin token was replaced by the aon0829 account (sign-in spec 1.0.1).
-        log.warning("SHOPPINGHUB_ADMIN_TOKEN is set but no longer used: sign in with your "
+        log.warning("SOURCEHUB_ADMIN_TOKEN is set but no longer used: sign in with your "
                     "account instead. Remove the variable from the container.")
     auth.ensure_setup()  # prints the first-login setup code while the password is not set
     if auth.security.sealer.ensure():  # the key for authenticator secrets, made at first start (S-2FA-2)

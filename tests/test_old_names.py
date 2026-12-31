@@ -107,6 +107,20 @@ def test_env_file_in_config_folder() -> None:
     assert (got["mode"], got["proxy"]) == ("serve", "http://old.invalid:1"), got
 
 
+def test_old_name_beats_a_new_name_from_a_weaker_place() -> None:
+    folder = _folder("precedence")
+    (folder / ".env").write_text("SHOPPINGHUB_MODE=web\n", encoding="utf-8")
+    assert _show({**_image(folder), "SOURCEHUB_MODE": "serve"})["mode"] == "serve", "container variable"
+
+    copy = _folder("two_files")
+    shutil.copytree(ROOT / "shoppinghub", copy / "shoppinghub",
+                    ignore=shutil.ignore_patterns("__pycache__"), dirs_exist_ok=True)
+    (copy / ".env").write_text("SHOPPINGHUB_MODE=web\n", encoding="utf-8")
+    conf = _folder("two_files_config")
+    (conf / ".env").write_text("SOURCEHUB_MODE=serve\n", encoding="utf-8")
+    assert _show(_image(conf), copy)["mode"] == "serve", "config folder file"
+
+
 def test_old_database_is_used_and_new_install_gets_new_name() -> None:
     old = _folder("old_install")
     (old / "db").mkdir(exist_ok=True)

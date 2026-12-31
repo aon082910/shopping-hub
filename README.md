@@ -70,7 +70,7 @@ Sessions last 30 days. Change the password or sign out on the **Account** page; 
 
 `reset-password` also removes the second step, the backup codes and the single sign-on link.
 
-Scripts that used the JSON API without signing in now get `401`. The old `SHOPPINGHUB_ADMIN_TOKEN` is ignored (the log says so); remove it.
+Scripts that used the JSON API without signing in now get `401`. The old `SOURCEHUB_ADMIN_TOKEN` is ignored (the log says so); remove it.
 
 Use the `slim` tag if you don't want the bundled browser (about 0.3 GB instead of 1.2 GB). It skips eBay, 1688, Taobao and Tmall.
 

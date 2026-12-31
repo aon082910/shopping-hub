@@ -34,14 +34,28 @@ def env(name: str) -> str:
     return ""
 
 
+def _setting(key: str) -> str:
+    """``MODE`` for ``SHOPPINGHUB_MODE`` or ``SOURCEHUB_MODE``; "" for anything else."""
+    if key.startswith("SHOPPINGHUB_IMAGE_"):
+        return ""
+    for prefix in ("SHOPPINGHUB_", "SOURCEHUB_"):
+        if key.startswith(prefix):
+            return key[len(prefix):]
+    return ""
+
+
 def load_env_files() -> None:
     """Put ``.env`` from the config folder, then from beside the code, into the
-    environment. A real variable that has a value always wins."""
+    environment. A real variable that has a value always wins, also when it uses
+    the other spelling (old or new) of the same setting."""
     config_dir = env("CONFIG_DIR")
     folders = [Path(config_dir), ROOT] if config_dir else [ROOT]
     for folder in folders:
+        # Taken before this file is read, so both spellings in one file still resolve
+        # to the new one.
+        taken = {_setting(k) for k, v in os.environ.items() if v.strip()} - {""}
         for key, value in dotenv_values(folder / ".env").items():
-            if value and not os.environ.get(key):
+            if value and not os.environ.get(key) and _setting(key) not in taken:
                 os.environ[key] = value
 
 
