@@ -5,7 +5,7 @@
 #   between versions and every RapidAPI reseller invents its own shape. Do NOT
 #   assume a preset works -- verify it in one command:
 #
-#       python -m sourcehub.cli provider-probe --preset otapi --keyword "usb hub"
+#       python -m shoppinghub.cli provider-probe --preset otapi --keyword "usb hub"
 #
 #   That prints the real response's top-level keys, every array-of-objects it found
 #   (i.e. candidates for `items_path`), and exactly what the mapping extracted. Fix
@@ -182,7 +182,7 @@ providers:
   #
   # If the agent shows fuller results (or real pricing) only when signed in, set
   #   via_agent_login: cssbuy        # an agent key from db/seed.py's AGENTS list
-  # and run `python -m sourcehub.cli agent-login --agent cssbuy` once first. Calls
+  # and run `python -m shoppinghub.cli agent-login --agent cssbuy` once first. Calls
   # then go through a real browser carrying that login's cookies instead of the
   # plain anonymous Fetcher (GET only). Omit it, or skip the login, and this
   # behaves exactly as before -- anonymous access, same as today.

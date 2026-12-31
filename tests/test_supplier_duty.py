@@ -11,22 +11,22 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_sup_"))
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_sup_"))
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "none"
 
 from sqlalchemy import func, select  # noqa: E402
 
-from sourcehub.db.models import Offer, Supplier  # noqa: E402
-from sourcehub.db.session import init_db, session_scope  # noqa: E402
-from sourcehub.duty import (  # noqa: E402
+from shoppinghub.db.models import Offer, Supplier  # noqa: E402
+from shoppinghub.db.session import init_db, session_scope  # noqa: E402
+from shoppinghub.duty import (  # noqa: E402
     DutyTable, check_against_usitc, estimate_duty, fetch_easyship_duty,
     load_duty_table, parse_usitc_rate,
 )
-from sourcehub.pipeline.ingest import IngestContext, ingest_offer  # noqa: E402
-from sourcehub.scrapers.base import RawOffer  # noqa: E402
-from sourcehub.util.http import Response  # noqa: E402
+from shoppinghub.pipeline.ingest import IngestContext, ingest_offer  # noqa: E402
+from shoppinghub.scrapers.base import RawOffer  # noqa: E402
+from shoppinghub.util.http import Response  # noqa: E402
 
 FAILS: list[str] = []
 

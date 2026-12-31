@@ -17,14 +17,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_bestbuy_"))
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_bestbuy_"))
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "none"
 
-from sourcehub.config import get_settings  # noqa: E402
-from sourcehub.scrapers.bestbuy import BestBuyAdapter, _escape  # noqa: E402
-from sourcehub.util.http import Response  # noqa: E402
+from shoppinghub.config import get_settings  # noqa: E402
+from shoppinghub.scrapers.bestbuy import BestBuyAdapter, _escape  # noqa: E402
+from shoppinghub.util.http import Response  # noqa: E402
 
 FAILS: list[str] = []
 
@@ -146,7 +146,7 @@ def main() -> None:
     del os.environ["BESTBUY_API_KEY"]
     get_settings.cache_clear()
     a4 = BestBuyAdapter()
-    from sourcehub.scrapers.base import RawOffer
+    from shoppinghub.scrapers.base import RawOffer
 
     offer_stub = RawOffer(site_key="bestbuy", site_product_id="1", url="https://x", title="t")
     a4.fetch_detail(offer_stub)

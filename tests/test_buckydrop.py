@@ -1,7 +1,7 @@
 """BuckyDrop: the recipe path against the saved live page.
 
 BuckyDrop's hand-written adapter is gone; parsing lives in
-`sourcehub/recipes/buckydrop/search.yaml` (its endpoint called from inside the
+`shoppinghub/recipes/buckydrop/search.yaml` (its endpoint called from inside the
 browser tab that the site's cookie needs). These checks replay the committed
 fixture through the real adapter.
 """
@@ -16,13 +16,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_buckydrop_"))
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_buckydrop_"))
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "none"
 
-from sourcehub.fixtures import bind_fixture, has_fixture, load_manifest  # noqa: E402
-from sourcehub.scrapers.registry import get_adapter  # noqa: E402
+from shoppinghub.fixtures import bind_fixture, has_fixture, load_manifest  # noqa: E402
+from shoppinghub.scrapers.registry import get_adapter  # noqa: E402
 
 FAILS: list[str] = []
 

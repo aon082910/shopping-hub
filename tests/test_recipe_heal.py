@@ -13,10 +13,10 @@ import sys
 
 from recipe_helpers import Failures, card_page, search_recipe
 
-from sourcehub.extract import recipe as recipe_mod
-from sourcehub.extract.cascade import extract
-from sourcehub.extract.heal import cooldown_active, heal
-from sourcehub.extract.recipe import load_recipe, parse_recipe, save_recipe
+from shoppinghub.extract import recipe as recipe_mod
+from shoppinghub.extract.cascade import extract
+from shoppinghub.extract.heal import cooldown_active, heal
+from shoppinghub.extract.recipe import load_recipe, parse_recipe, save_recipe
 
 F = Failures()
 

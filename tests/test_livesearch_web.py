@@ -21,18 +21,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_lsweb_"))
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_lsweb_"))
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "none"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from sourcehub.api import main as api_main  # noqa: E402
-from sourcehub.api import security  # noqa: E402
-from sourcehub.db.session import init_db  # noqa: E402
-from sourcehub.pipeline import ondemand  # noqa: E402
-from sourcehub.pipeline.ondemand import QUEUED, THROTTLED, CrawlQueue, LiveSearchPolicy  # noqa: E402
+from shoppinghub.api import main as api_main  # noqa: E402
+from shoppinghub.api import security  # noqa: E402
+from shoppinghub.db.session import init_db  # noqa: E402
+from shoppinghub.pipeline import ondemand  # noqa: E402
+from shoppinghub.pipeline.ondemand import QUEUED, THROTTLED, CrawlQueue, LiveSearchPolicy  # noqa: E402
 from signin_helpers import signed_in  # noqa: E402
 
 POL = LiveSearchPolicy(enabled=True, min_results=5, cooldown_hours=24, max_pages=1,
@@ -168,9 +168,9 @@ def test_untrusted_proxy_shares_one_budget():
 
 
 def test_old_setting_is_reported():
-    """SOURCEHUB_TRUST_PROXY no longer does anything; a leftover value is logged, not trusted."""
+    """SHOPPINGHUB_TRUST_PROXY no longer does anything; a leftover value is logged, not trusted."""
     settings = api_main.get_settings()
-    original = settings.sourcehub_trust_proxy
+    original = settings.shoppinghub_trust_proxy
     seen: list[str] = []
 
     class Grab(logging.Handler):
@@ -178,20 +178,20 @@ def test_old_setting_is_reported():
             seen.append(record.getMessage())
 
     handler = Grab(logging.WARNING)
-    logging.getLogger("sourcehub.auth").addHandler(handler)
-    settings.sourcehub_trust_proxy = True
+    logging.getLogger("shoppinghub.auth").addHandler(handler)
+    settings.shoppinghub_trust_proxy = True
     try:
         with _trusted(""):
             proxies = security.proxies()
     finally:
-        settings.sourcehub_trust_proxy = original
-        logging.getLogger("sourcehub.auth").removeHandler(handler)
+        settings.shoppinghub_trust_proxy = original
+        logging.getLogger("shoppinghub.auth").removeHandler(handler)
 
-    assert any("SOURCEHUB_TRUST_PROXY is no longer used" in m for m in seen), seen
+    assert any("SHOPPINGHUB_TRUST_PROXY is no longer used" in m for m in seen), seen
     assert not proxies.trusted("10.0.0.1") and not proxies.trusted("127.0.0.1"), (
         "the old setting must not trust anything"
     )
-    print("  a leftover SOURCEHUB_TRUST_PROXY is logged and trusts nothing")
+    print("  a leftover SHOPPINGHUB_TRUST_PROXY is logged and trusts nothing")
 
 
 if __name__ == "__main__":

@@ -18,11 +18,11 @@ import sys
 
 from recipe_helpers import Failures
 
-from sourcehub.config import load_crawl_config
-from sourcehub.extract.cascade import extract
-from sourcehub.extract.recipe import RecipeError, load_recipe, recipe_sites
-from sourcehub.fixtures import has_fixture, load_html, load_manifest
-from sourcehub.scrapers.registry import ADAPTERS
+from shoppinghub.config import load_crawl_config
+from shoppinghub.extract.cascade import extract
+from shoppinghub.extract.recipe import RecipeError, load_recipe, recipe_sites
+from shoppinghub.fixtures import has_fixture, load_html, load_manifest
+from shoppinghub.scrapers.registry import ADAPTERS
 
 F = Failures()
 

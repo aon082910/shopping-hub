@@ -16,19 +16,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_var_"))
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_var_"))
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "claude"
 os.environ["ANTHROPIC_API_KEY"] = "unused"
 
 from sqlalchemy import func, select  # noqa: E402
 
-from sourcehub.db.models import Offer, OfferVariant  # noqa: E402
-from sourcehub.db.session import init_db, session_scope  # noqa: E402
-from sourcehub.pipeline import translate as _tr  # noqa: E402
-from sourcehub.pipeline.ingest import IngestContext, ingest_offer  # noqa: E402
-from sourcehub.scrapers.base import RawOffer, RawVariant  # noqa: E402
+from shoppinghub.db.models import Offer, OfferVariant  # noqa: E402
+from shoppinghub.db.session import init_db, session_scope  # noqa: E402
+from shoppinghub.pipeline import translate as _tr  # noqa: E402
+from shoppinghub.pipeline.ingest import IngestContext, ingest_offer  # noqa: E402
+from shoppinghub.scrapers.base import RawOffer, RawVariant  # noqa: E402
 
 PHRASEBOOK = {"黑色 128GB": "Black 128GB", "白色 256GB": "White 256GB"}
 _tr.Translator._call_provider = lambda self, texts, src: [

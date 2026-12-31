@@ -21,17 +21,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_ftsrowid_"))
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_ftsrowid_"))
 _DB = _TMP / "t.db"
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{_DB.as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{_DB.as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "none"
 
-from sourcehub import cli  # noqa: E402
-from sourcehub.db import session as dbsession  # noqa: E402
-from sourcehub.db.models import CanonicalProduct  # noqa: E402
-from sourcehub.db.search import drop_product, index_product, search_product_ids  # noqa: E402
-from sourcehub.db.session import init_db, session_scope  # noqa: E402
+from shoppinghub import cli  # noqa: E402
+from shoppinghub.db import session as dbsession  # noqa: E402
+from shoppinghub.db.models import CanonicalProduct  # noqa: E402
+from shoppinghub.db.search import drop_product, index_product, search_product_ids  # noqa: E402
+from shoppinghub.db.session import init_db, session_scope  # noqa: E402
 
 FAILS: list[str] = []
 
@@ -53,8 +53,8 @@ class Capture(logging.Handler):
 
 
 CAPTURE = Capture()
-logging.getLogger("sourcehub.db.search").addHandler(CAPTURE)
-logging.getLogger("sourcehub.db.search").setLevel(logging.INFO)
+logging.getLogger("shoppinghub.db.search").addHandler(CAPTURE)
+logging.getLogger("shoppinghub.db.search").setLevel(logging.INFO)
 
 
 def restart() -> list[str]:

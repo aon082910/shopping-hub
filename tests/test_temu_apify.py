@@ -15,11 +15,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_temu_"))
-os.environ.setdefault("SOURCEHUB_DB_URL", f"sqlite:///{(_TMP / 't.db').as_posix()}")
-os.environ.setdefault("SOURCEHUB_MEDIA_DIR", str(_TMP / "media"))
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_temu_"))
+os.environ.setdefault("SHOPPINGHUB_DB_URL", f"sqlite:///{(_TMP / 't.db').as_posix()}")
+os.environ.setdefault("SHOPPINGHUB_MEDIA_DIR", str(_TMP / "media"))
 
-from sourcehub.scrapers.temu import TemuAdapter  # noqa: E402
+from shoppinghub.scrapers.temu import TemuAdapter  # noqa: E402
 
 SAMPLE = {
     "record_type": "product",
@@ -76,7 +76,7 @@ def main() -> int:
             self.rows = rows
 
         def post(self, url, **kw):
-            from sourcehub.util.http import Response
+            from shoppinghub.util.http import Response
 
             return Response(url, 200, "[]", headers={})
 
@@ -87,7 +87,7 @@ def main() -> int:
         def post(self, url, **kw):
             import json
 
-            from sourcehub.util.http import Response
+            from shoppinghub.util.http import Response
 
             return Response(url, 200, json.dumps(self.rows), headers={})
 

@@ -1,11 +1,11 @@
-# For any Docker host. On Unraid prefer the template in docker/sourcehub.xml, which
+# For any Docker host. On Unraid prefer the Community Apps template, which
 # exposes the same settings through the normal Add Container UI.
 services:
-  sourcehub:
+  shopping-hub:
     image: allornothing/shopping-hub:latest
     # Uncomment to build from source instead of pulling:
     # build: .
-    container_name: sourcehub
+    container_name: shopping-hub
     restart: unless-stopped
     ports:
       - "8000:8000"
@@ -16,7 +16,7 @@ services:
       TZ: America/New_York
       PUID: 99
       PGID: 100
-      SOURCEHUB_MODE: serve            # web UI + scheduler in one process
+      SHOPPINGHUB_MODE: serve            # web UI + scheduler in one process
       # Sign-in: the account name. No password ships; the first-login setup code is
       # printed in `docker logs`. Leave TRUSTED_PROXIES empty behind cloudflared.
       AUTH_USERNAME: aon0829
@@ -25,7 +25,7 @@ services:
       # ANTHROPIC_API_KEY: ""
       # EBAY_CLIENT_ID: ""
       # EBAY_CLIENT_SECRET: ""
-      # SOURCEHUB_PROXY: ""
+      # SHOPPINGHUB_PROXY: ""
       # SPIDERHUB_URL: ""
       # SPIDERHUB_APP_KEY: ""
     # Chromium writes a lot to /dev/shm; the 64MB Docker default makes it crash on

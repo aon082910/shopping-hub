@@ -9,7 +9,7 @@ Sites with no fixture are reported as SKIP, not as passes -- a green run that
 silently tested nothing would be worse than a red one.
 
 To add a site:
-    python -m sourcehub.cli selftest --site dhgate --save-fixture
+    python -m shoppinghub.cli selftest --site dhgate --save-fixture
 
 A fixture is a snapshot, so it cannot tell you whether your selectors match the
 site *today*; only `selftest` against the live site answers that. What it does tell
@@ -26,12 +26,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_adp_"))
-os.environ.setdefault("SOURCEHUB_DB_URL", f"sqlite:///{(_TMP / 't.db').as_posix()}")
-os.environ.setdefault("SOURCEHUB_MEDIA_DIR", str(_TMP / "media"))
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_adp_"))
+os.environ.setdefault("SHOPPINGHUB_DB_URL", f"sqlite:///{(_TMP / 't.db').as_posix()}")
+os.environ.setdefault("SHOPPINGHUB_MEDIA_DIR", str(_TMP / "media"))
 
-from sourcehub.fixtures import bind_fixture, has_fixture, load_manifest  # noqa: E402
-from sourcehub.scrapers.registry import ADAPTERS, get_adapter  # noqa: E402
+from shoppinghub.fixtures import bind_fixture, has_fixture, load_manifest  # noqa: E402
+from shoppinghub.scrapers.registry import ADAPTERS, get_adapter  # noqa: E402
 
 FAILS: list[str] = []
 SKIPS: list[str] = []
@@ -170,7 +170,7 @@ def run_site(site: str) -> None:
     if not has_fixture(site):
         SKIPS.append(site)
         print("    SKIP  no fixture "
-              f"(python -m sourcehub.cli selftest --site {site} --save-fixture)")
+              f"(python -m shoppinghub.cli selftest --site {site} --save-fixture)")
         return
 
     manifest = load_manifest(site)
@@ -214,7 +214,7 @@ def main() -> int:
     if tested == 0:
         print()
         print("Nothing was actually tested. Capture a fixture first:")
-        print("  python -m sourcehub.cli selftest --save-fixture")
+        print("  python -m shoppinghub.cli selftest --save-fixture")
     print("adapter replay OK")
     return 0
 

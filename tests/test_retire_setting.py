@@ -16,18 +16,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_retire_"))
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_retire_"))
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "none"
 
 import yaml  # noqa: E402
 from sqlalchemy import select  # noqa: E402
 
-from sourcehub import scheduler  # noqa: E402
-from sourcehub.config import CrawlConfig  # noqa: E402
-from sourcehub.db.models import CrawlRun, Offer, Site  # noqa: E402
-from sourcehub.db.session import init_db, session_scope  # noqa: E402
+from shoppinghub import scheduler  # noqa: E402
+from shoppinghub.config import CrawlConfig  # noqa: E402
+from shoppinghub.db.models import CrawlRun, Offer, Site  # noqa: E402
+from shoppinghub.db.session import init_db, session_scope  # noqa: E402
 
 FAILS: list[str] = []
 LINES: list[str] = []
@@ -68,8 +68,8 @@ def main() -> int:
         now = dt.datetime.now(dt.timezone.utc)
         s.add(CrawlRun(site_key="dhgate", mode="search", query="hub", ok=True, offers_seen=3,
                        started_at=now, finished_at=now))
-    logging.getLogger("sourcehub").addHandler(Log())
-    logging.getLogger("sourcehub").setLevel(logging.INFO)
+    logging.getLogger("shoppinghub").addHandler(Log())
+    logging.getLogger("shoppinghub").setLevel(logging.INFO)
     scheduler.crawl_all = lambda: {}
 
     check("without the setting: 30 days, as before", left_after_crawl({}), [5, 20])

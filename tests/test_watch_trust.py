@@ -10,25 +10,25 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_watch_"))
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_watch_"))
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "none"
 
 from sqlalchemy import select  # noqa: E402
 
-from sourcehub.db.models import CanonicalProduct, Offer, Watch  # noqa: E402
-from sourcehub.db.session import init_db, session_scope  # noqa: E402
-from sourcehub.pipeline.breakeven import analyse  # noqa: E402
-from sourcehub.pipeline.freight import (  # noqa: E402
+from shoppinghub.db.models import CanonicalProduct, Offer, Watch  # noqa: E402
+from shoppinghub.db.session import init_db, session_scope  # noqa: E402
+from shoppinghub.pipeline.breakeven import analyse  # noqa: E402
+from shoppinghub.pipeline.freight import (  # noqa: E402
     load_freight_table,
     parse_dims_cm,
     parse_weight_kg,
 )
-from sourcehub.pipeline.ingest import IngestContext, ingest_offer  # noqa: E402
-from sourcehub.pipeline.trust import assess_offer, assess_offers  # noqa: E402
-from sourcehub.pipeline.watch import check_watches  # noqa: E402
-from sourcehub.scrapers.base import RawOffer  # noqa: E402
+from shoppinghub.pipeline.ingest import IngestContext, ingest_offer  # noqa: E402
+from shoppinghub.pipeline.trust import assess_offer, assess_offers  # noqa: E402
+from shoppinghub.pipeline.watch import check_watches  # noqa: E402
+from shoppinghub.scrapers.base import RawOffer  # noqa: E402
 
 FAILS: list = []
 

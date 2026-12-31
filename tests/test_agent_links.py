@@ -20,15 +20,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_test_agentlinks_"))
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 'test.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_test_agentlinks_"))
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 'test.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 
 from sqlalchemy import select  # noqa: E402
 
-from sourcehub.agents import BUILDERS, build_agent_links  # noqa: E402
-from sourcehub.db.models import Offer, Site  # noqa: E402
-from sourcehub.db.session import init_db, session_scope  # noqa: E402
+from shoppinghub.agents import BUILDERS, build_agent_links  # noqa: E402
+from shoppinghub.db.models import Offer, Site  # noqa: E402
+from shoppinghub.db.session import init_db, session_scope  # noqa: E402
 
 FAILS: list[str] = []
 

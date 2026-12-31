@@ -79,7 +79,7 @@ sites:
   # expensive bulk onto the API.
   #
   # Set CN_PROVIDER_PRESET + CN_PROVIDER_KEY in .env and verify with:
-  #     python -m sourcehub.cli provider-probe --preset otapi --site 1688
+  #     python -m shoppinghub.cli provider-probe --preset otapi --site 1688
   #
   # Fine-grained control: `search_driver:` / `detail_driver:` override either half,
   # `provider_preset:` overrides the preset per site, and `detail_fallback: false`
@@ -280,10 +280,10 @@ sites:
     concurrency: 1
 
 # ------------------------------------------------------------------ extraction
-# Each site is parsed by a recipe (sourcehub/recipes/<site>/), so a redesign is a
+# Each site is parsed by a recipe (shoppinghub/recipes/<site>/), so a redesign is a
 # rules edit rather than a code change. When a page stops fitting its recipe the
 # crawl asks the LLM gateway below for new rules and keeps them only if they find
-# at least as many listings as the site usually does -- see sourcehub/extract/.
+# at least as many listings as the site usually does -- see shoppinghub/extract/.
 extract:
   # The housekeeping model, not the translation one: this runs once per broken
   # page, not once per string. Blank means LLM_MODEL.
@@ -330,7 +330,7 @@ schedule:
 #
 # This pass backs up first and reclaims second, so the snapshot is always the one
 # that still has whatever the reclaim removed. It runs on the `retention` cron
-# above, or by hand with `python -m sourcehub.cli retention`.
+# above, or by hand with `python -m shoppinghub.cli retention`.
 retention:
   # Keep roughly a year of price points, so the product-page chart still shows a
   # seasonal cycle. The newest point for a listing is never deleted whatever its

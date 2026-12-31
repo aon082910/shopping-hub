@@ -2,7 +2,7 @@
 
 The admin routes mutate the catalog permanently (merging products, recording
 rejections). Since the move to the AoN Sign-In Spec they need a signed-in session,
-from loopback and from anywhere else alike. The old shared SOURCEHUB_ADMIN_TOKEN no
+from loopback and from anywhere else alike. The old shared SHOPPINGHUB_ADMIN_TOKEN no
 longer opens anything. Cross-site form posts are refused.
 """
 
@@ -17,12 +17,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_auth_"))
-os.environ.setdefault("SOURCEHUB_DB_URL", f"sqlite:///{(_TMP / 't.db').as_posix()}")
-os.environ.setdefault("SOURCEHUB_MEDIA_DIR", str(_TMP / "media"))
-os.environ["SOURCEHUB_ADMIN_TOKEN"] = "s3cret-token"
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_auth_"))
+os.environ.setdefault("SHOPPINGHUB_DB_URL", f"sqlite:///{(_TMP / 't.db').as_posix()}")
+os.environ.setdefault("SHOPPINGHUB_MEDIA_DIR", str(_TMP / "media"))
+os.environ["SHOPPINGHUB_ADMIN_TOKEN"] = "s3cret-token"
 
-from sourcehub.api.main import app  # noqa: E402
+from shoppinghub.api.main import app  # noqa: E402
 from signin_helpers import browser, signed_in  # noqa: E402
 
 FAILS: list[str] = []

@@ -21,13 +21,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_migrate_"))
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_migrate_"))
 _DB_PATH = _TMP / "t.db"
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{_DB_PATH.as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{_DB_PATH.as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "none"
 
-from sourcehub.db.session import init_db  # noqa: E402
+from shoppinghub.db.session import init_db  # noqa: E402
 
 FAILS: list[str] = []
 
@@ -82,8 +82,8 @@ def main() -> None:
     print("the ORM can read and write through the migrated column")
     from sqlalchemy import select
 
-    from sourcehub.db.models import Watch
-    from sourcehub.db.session import session_scope
+    from shoppinghub.db.models import Watch
+    from shoppinghub.db.session import session_scope
 
     with session_scope() as s:
         w = s.scalar(select(Watch).where(Watch.id == 1))

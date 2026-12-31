@@ -21,23 +21,23 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_explain_"))
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 'test.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_explain_"))
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 'test.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "none"
 
 from sqlalchemy import select  # noqa: E402
 
-from sourcehub.config import load_crawl_config  # noqa: E402
-from sourcehub.db.models import CanonicalProduct, Offer, OfferSpec, Site  # noqa: E402
-from sourcehub.db.session import init_db, session_scope  # noqa: E402
-from sourcehub.pipeline.ingest import IngestContext, ingest_offer  # noqa: E402
-from sourcehub.pipeline.matching import (  # noqa: E402
+from shoppinghub.config import load_crawl_config  # noqa: E402
+from shoppinghub.db.models import CanonicalProduct, Offer, OfferSpec, Site  # noqa: E402
+from shoppinghub.db.session import init_db, session_scope  # noqa: E402
+from shoppinghub.pipeline.ingest import IngestContext, ingest_offer  # noqa: E402
+from shoppinghub.pipeline.matching import (  # noqa: E402
     MatchEngine,
     detach_offer,
     record_rejection,
 )
-from sourcehub.scrapers.base import RawOffer, RawSpec  # noqa: E402
+from shoppinghub.scrapers.base import RawOffer, RawSpec  # noqa: E402
 
 FAILS: list[str] = []
 
@@ -133,7 +133,7 @@ def _ingest(raw: RawOffer, cfg) -> Offer:
 
 
 def _assert_fixture_photos_differ() -> None:
-    from sourcehub.pipeline.images import compute_phash, hamming
+    from shoppinghub.pipeline.images import compute_phash, hamming
 
     hashes = [compute_phash(_pil_open(b)) for b in PHOTOS.values()]
     distance = hamming(*hashes)

@@ -12,15 +12,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_mcp_"))
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_mcp_"))
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 
 from sqlalchemy import select  # noqa: E402
 
-from sourcehub.db.models import CanonicalProduct, Offer, Site  # noqa: E402
-from sourcehub.db.session import init_db, session_scope  # noqa: E402
-from sourcehub.pipeline.portable import (EXPORT_SCHEMA, export_document,  # noqa: E402
+from shoppinghub.db.models import CanonicalProduct, Offer, Site  # noqa: E402
+from shoppinghub.db.session import init_db, session_scope  # noqa: E402
+from shoppinghub.pipeline.portable import (EXPORT_SCHEMA, export_document,  # noqa: E402
                                           export_jsonl)
 
 FAILS: list[str] = []
@@ -66,7 +66,7 @@ def main() -> int:
     async def call_tools() -> None:
         from mcp import Client
 
-        import sourcehub.mcp_server as server
+        import shoppinghub.mcp_server as server
 
         async with Client(server.mcp) as c:
             names = {t.name for t in (await c.list_tools()).tools}

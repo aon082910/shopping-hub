@@ -27,9 +27,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 # Point at a throwaway DB and media dir BEFORE anything reads settings.
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_test_"))
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 'test.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_test_"))
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 'test.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 # Exercise the real translation path (batching, caching, field fill-in) with a
 # stubbed provider -- see PHRASEBOOK below. Only the API call itself is faked.
 os.environ["TRANSLATE_PROVIDER"] = "claude"
@@ -37,13 +37,13 @@ os.environ["ANTHROPIC_API_KEY"] = "test-not-used"
 
 from sqlalchemy import func, select  # noqa: E402
 
-from sourcehub.agents import build_agent_links  # noqa: E402
-from sourcehub.db.models import CanonicalProduct, Offer, Site  # noqa: E402
-from sourcehub.db.search import search_product_ids  # noqa: E402
-from sourcehub.db.session import init_db, session_scope  # noqa: E402
-from sourcehub.pipeline.ingest import IngestContext, ingest_offer  # noqa: E402
-from sourcehub.pipeline import translate as _translate  # noqa: E402
-from sourcehub.scrapers.base import RawOffer, RawSpec, RawTier  # noqa: E402
+from shoppinghub.agents import build_agent_links  # noqa: E402
+from shoppinghub.db.models import CanonicalProduct, Offer, Site  # noqa: E402
+from shoppinghub.db.search import search_product_ids  # noqa: E402
+from shoppinghub.db.session import init_db, session_scope  # noqa: E402
+from shoppinghub.pipeline.ingest import IngestContext, ingest_offer  # noqa: E402
+from shoppinghub.pipeline import translate as _translate  # noqa: E402
+from shoppinghub.scrapers.base import RawOffer, RawSpec, RawTier  # noqa: E402
 
 # --- stubbed translation provider -------------------------------------------
 # Stands in for the Anthropic call. Everything else in Translator (dedupe, cache

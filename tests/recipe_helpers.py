@@ -15,11 +15,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_recipe_"))
-os.environ.setdefault("SOURCEHUB_DB_URL", f"sqlite:///{(_TMP / 't.db').as_posix()}")
-os.environ.setdefault("SOURCEHUB_MEDIA_DIR", str(_TMP / "media"))
-# Learned recipes go here, never into sourcehub/recipes/.
-os.environ.setdefault("SOURCEHUB_RECIPE_DIR", str(_TMP / "recipes"))
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_recipe_"))
+os.environ.setdefault("SHOPPINGHUB_DB_URL", f"sqlite:///{(_TMP / 't.db').as_posix()}")
+os.environ.setdefault("SHOPPINGHUB_MEDIA_DIR", str(_TMP / "media"))
+# Learned recipes go here, never into shoppinghub/recipes/.
+os.environ.setdefault("SHOPPINGHUB_RECIPE_DIR", str(_TMP / "recipes"))
 
 TMP = _TMP
 

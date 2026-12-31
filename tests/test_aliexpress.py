@@ -13,17 +13,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_aliexpress_"))
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_aliexpress_"))
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "none"
 os.environ["ALIEXPRESS_APP_KEY"] = "test_key"
 os.environ["ALIEXPRESS_APP_SECRET"] = "test_secret"
 os.environ["ALIEXPRESS_TRACKING_ID"] = "test"
 
-from sourcehub.config import get_settings  # noqa: E402
-from sourcehub.scrapers.aliexpress import AliExpressAdapter  # noqa: E402
-from sourcehub.util.http import Response  # noqa: E402
+from shoppinghub.config import get_settings  # noqa: E402
+from shoppinghub.scrapers.aliexpress import AliExpressAdapter  # noqa: E402
+from shoppinghub.util.http import Response  # noqa: E402
 
 get_settings.cache_clear()
 

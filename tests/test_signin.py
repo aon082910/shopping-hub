@@ -21,19 +21,19 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_signin_"))
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_signin_"))
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "none"
 os.environ["AUTH_USERNAME"] = "aon0829"
 os.environ["TRUSTED_PROXIES"] = ""
-os.environ["SOURCEHUB_ADMIN_TOKEN"] = "old-shared-token"  # must be ignored now
+os.environ["SHOPPINGHUB_ADMIN_TOKEN"] = "old-shared-token"  # must be ignored now
 
 import bcrypt  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import select, text  # noqa: E402
 
-from sourcehub.db.session import get_engine, init_db, session_scope  # noqa: E402
+from shoppinghub.db.session import get_engine, init_db, session_scope  # noqa: E402
 
 FAILS: list[str] = []
 CODES: list[str] = []
@@ -50,7 +50,7 @@ def check(label, got, want=True):
 
 def seed_old_install() -> None:
     """A 1.2.8 database: catalog data and a watch, no users or auth_sessions tables."""
-    from sourcehub.db.models import CanonicalProduct, Offer, Site, Watch
+    from shoppinghub.db.models import CanonicalProduct, Offer, Site, Watch
 
     init_db()
     with session_scope() as s:
@@ -79,7 +79,7 @@ def setup_form(code, pw=PASSWORD, confirm=None):
 
 
 def user_row():
-    from sourcehub.db.models import User
+    from shoppinghub.db.models import User
 
     with session_scope() as s:
         u = s.scalar(select(User).where(User.username == "aon0829"))
@@ -93,10 +93,10 @@ def session_hashes() -> list[str]:
 
 seed_old_install()
 
-from sourcehub import cli  # noqa: E402
-from sourcehub.aon_signin import Proxies  # noqa: E402
-from sourcehub.api import security  # noqa: E402
-from sourcehub.api.main import app  # noqa: E402
+from shoppinghub import cli  # noqa: E402
+from shoppinghub.aon_signin import Proxies  # noqa: E402
+from shoppinghub.api import security  # noqa: E402
+from shoppinghub.api.main import app  # noqa: E402
 
 security.auth._hook = CODES.append  # S-SETUP-8: tests read the code from the announce callback
 
@@ -104,7 +104,7 @@ security.auth._hook = CODES.append  # S-SETUP-8: tests read the code from the an
 def run() -> int:
     print("\nupgrade from 1.2.8")
     with client() as c:  # lifespan: init_db + first setup code
-        from sourcehub.db.models import CanonicalProduct, Watch
+        from shoppinghub.db.models import CanonicalProduct, Watch
 
         with session_scope() as s:
             check("product kept", s.scalar(select(CanonicalProduct.slug)), "kept-widget")
@@ -259,7 +259,7 @@ def run() -> int:
     check("signed out", a.get("/", follow_redirects=False).status_code, 303)
 
     print("\nolder hash re-hashed at sign-in (S-PASS-3)")
-    from sourcehub.db.models import User
+    from shoppinghub.db.models import User
 
     with session_scope() as s:
         s.get(User, user_row().id).password_hash = bcrypt.hashpw(NEW_PASSWORD.encode(), bcrypt.gensalt(4)).decode()

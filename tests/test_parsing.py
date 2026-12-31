@@ -11,8 +11,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from sourcehub.util.money import FxConverter, parse_moq, parse_price, parse_tiers
-from sourcehub.util.text import (
+from shoppinghub.util.money import FxConverter, parse_moq, parse_price, parse_tiers
+from shoppinghub.util.text import (
     codes_conflict,
     detect_lang,
     extract_model_codes,
@@ -153,7 +153,7 @@ def test_select_cards() -> None:
     print("card selection")
     from selectolax.parser import HTMLParser
 
-    from sourcehub.scrapers.base import SiteAdapter
+    from shoppinghub.scrapers.base import SiteAdapter
 
     # Regression: selectolax yields an element once per matching *branch* of a
     # selector group, so a card matching two branches came back twice and every

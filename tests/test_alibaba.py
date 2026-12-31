@@ -10,13 +10,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_alibaba_"))
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_alibaba_"))
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "none"
 
-from sourcehub.scrapers.alibaba import AlibabaAdapter  # noqa: E402
-from sourcehub.util.http import Response  # noqa: E402
+from shoppinghub.scrapers.alibaba import AlibabaAdapter  # noqa: E402
+from shoppinghub.util.http import Response  # noqa: E402
 
 # What the site served on 2026-12-21: no result cards, only the script that fills them in.
 SHELL = ('<!doctype html><script>window.__icbu_search_intention_id = "abc";</script>'

@@ -79,7 +79,7 @@ class _FakeSyncPlaywright:
 def main() -> None:
     import playwright.sync_api as sync_api_module
 
-    from sourcehub.util.browser import BrowserSession
+    from shoppinghub.util.browser import BrowserSession
 
     original = sync_api_module.sync_playwright
     fake_factory = _FakeSyncPlaywright()
@@ -104,7 +104,7 @@ def main() -> None:
         # isolation -- this is what actually would have caught the bug.
         import inspect
 
-        from sourcehub.util.browser import interactive_login
+        from shoppinghub.util.browser import interactive_login
 
         src = inspect.getsource(interactive_login)
         check("interactive_login constructs its session with block_media=False",

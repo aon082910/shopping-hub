@@ -19,10 +19,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_feed_"))
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_feed_"))
 KEY = "shf_test-value-only"
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "none"
 os.environ["SPIDERHUB_URL"] = "http://spider.test:8788/"
 os.environ["SPIDERHUB_APP_KEY"] = f" {KEY}\n"
@@ -30,18 +30,18 @@ os.environ["SPIDERHUB_APP_KEY"] = f" {KEY}\n"
 import httpx  # noqa: E402
 from sqlalchemy import func, select  # noqa: E402
 
-from sourcehub import scheduler  # noqa: E402
-from sourcehub.api.main import app  # noqa: E402
-from sourcehub.config import get_settings  # noqa: E402
-from sourcehub.db.models import (  # noqa: E402
+from shoppinghub import scheduler  # noqa: E402
+from shoppinghub.api.main import app  # noqa: E402
+from shoppinghub.config import get_settings  # noqa: E402
+from shoppinghub.db.models import (  # noqa: E402
     CanonicalProduct, CrawlRun, FeedSource, Offer, OfferSpec, PriceHistory, Site, Watch,
 )
-from sourcehub.db.session import init_db, session_scope  # noqa: E402
-from sourcehub.health import adapter_health, health_summary  # noqa: E402
-from sourcehub.pipeline import ingest, manual_crawl, spider_feed, watch  # noqa: E402
-from sourcehub.pipeline.images import ImageStore  # noqa: E402
-from sourcehub.pipeline.ingest import IngestContext, ingest_offer  # noqa: E402
-from sourcehub.scrapers.base import RawOffer, SiteAdapter  # noqa: E402
+from shoppinghub.db.session import init_db, session_scope  # noqa: E402
+from shoppinghub.health import adapter_health, health_summary  # noqa: E402
+from shoppinghub.pipeline import ingest, manual_crawl, spider_feed, watch  # noqa: E402
+from shoppinghub.pipeline.images import ImageStore  # noqa: E402
+from shoppinghub.pipeline.ingest import IngestContext, ingest_offer  # noqa: E402
+from shoppinghub.scrapers.base import RawOffer, SiteAdapter  # noqa: E402
 from signin_helpers import browser, signed_in  # noqa: E402
 
 FAILS: list[str] = []

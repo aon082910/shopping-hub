@@ -18,9 +18,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_takeover_"))
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_takeover_"))
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "none"
 os.environ["SPIDERHUB_URL"] = "http://spider.test:8788/"
 os.environ["SPIDERHUB_APP_KEY"] = "test-value-only"
@@ -28,13 +28,13 @@ os.environ["SPIDERHUB_APP_KEY"] = "test-value-only"
 import httpx  # noqa: E402
 from sqlalchemy import func, select  # noqa: E402
 
-from sourcehub.api.main import app  # noqa: E402
-from sourcehub.config import load_crawl_config  # noqa: E402
-from sourcehub.db.models import CanonicalProduct, FeedSource, Image, Offer, OfferSpec, PriceHistory, Site  # noqa: E402
-from sourcehub.db.session import init_db, session_scope  # noqa: E402
-from sourcehub.pipeline import images, spider_feed  # noqa: E402
-from sourcehub.pipeline.ingest import IngestContext, ingest_offer  # noqa: E402
-from sourcehub.scrapers.base import RawOffer, RawTier  # noqa: E402
+from shoppinghub.api.main import app  # noqa: E402
+from shoppinghub.config import load_crawl_config  # noqa: E402
+from shoppinghub.db.models import CanonicalProduct, FeedSource, Image, Offer, OfferSpec, PriceHistory, Site  # noqa: E402
+from shoppinghub.db.session import init_db, session_scope  # noqa: E402
+from shoppinghub.pipeline import images, spider_feed  # noqa: E402
+from shoppinghub.pipeline.ingest import IngestContext, ingest_offer  # noqa: E402
+from shoppinghub.scrapers.base import RawOffer, RawTier  # noqa: E402
 from signin_helpers import signed_in  # noqa: E402
 
 FAILS: list[str] = []
@@ -282,7 +282,7 @@ def test_pictures() -> None:
 
 def main() -> int:
     init_db()
-    from sourcehub import health
+    from shoppinghub import health
 
     spider_feed.load_crawl_config = health.load_crawl_config = config
     for test in (test_takeover, test_no_price, test_feed_was_first, test_same_listing, test_pictures):

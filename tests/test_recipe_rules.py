@@ -7,8 +7,8 @@ import sys
 
 from recipe_helpers import Failures, card_page, search_recipe
 
-from sourcehub.extract.cascade import Tier, extract
-from sourcehub.extract.recipe import Recipe, RecipeError, parse_recipe
+from shoppinghub.extract.cascade import Tier, extract
+from shoppinghub.extract.recipe import Recipe, RecipeError, parse_recipe
 
 F = Failures()
 
@@ -160,7 +160,7 @@ def main() -> int:
             f"the ladder is carried as JSON (got {tiers})")
 
     print("\nflight payload (Next.js / Apollo)")
-    from sourcehub.extract.jsonextract import objects_by_key, objects_containing
+    from shoppinghub.extract.jsonextract import objects_by_key, objects_containing
     payload = json.dumps({"skuId": "1", "name": {"short": "Thing"},
                           "buyingOptions": [{"skuId": "1"}]})
     flight = ('<html><body><script>self.__next_f.push([1,'

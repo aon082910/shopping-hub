@@ -15,20 +15,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_blocked_"))
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_blocked_"))
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "none"
 
 from sqlalchemy import func, select  # noqa: E402
 
-from sourcehub.db.models import Offer  # noqa: E402
-from sourcehub.db.session import init_db, session_scope  # noqa: E402
-from sourcehub.fixtures import FixtureFetcher  # noqa: E402
-from sourcehub.pipeline import ingest  # noqa: E402
-from sourcehub.scrapers import get_adapter  # noqa: E402
-from sourcehub.scrapers.base import RawOffer  # noqa: E402
-from sourcehub.util.http import BlockedError  # noqa: E402
+from shoppinghub.db.models import Offer  # noqa: E402
+from shoppinghub.db.session import init_db, session_scope  # noqa: E402
+from shoppinghub.fixtures import FixtureFetcher  # noqa: E402
+from shoppinghub.pipeline import ingest  # noqa: E402
+from shoppinghub.scrapers import get_adapter  # noqa: E402
+from shoppinghub.scrapers.base import RawOffer  # noqa: E402
+from shoppinghub.util.http import BlockedError  # noqa: E402
 
 FAILS: list[str] = []
 LINES: list[str] = []
@@ -117,8 +117,8 @@ def test_pages() -> None:
 
 def main() -> int:
     init_db()
-    logging.getLogger("sourcehub").addHandler(Log())
-    logging.getLogger("sourcehub").setLevel(logging.INFO)
+    logging.getLogger("shoppinghub").addHandler(Log())
+    logging.getLogger("shoppinghub").setLevel(logging.INFO)
     test_pages()
     test_crawl()
     print("\n" + "=" * 62)
