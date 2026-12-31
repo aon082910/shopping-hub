@@ -136,6 +136,8 @@ class Translator:
                 dst = clean(dst) or src
                 key = self._cache_key(src, provider=used_provider)
                 self._mem[key] = dst
+                # Also under the key it is asked for, or a fallback's answer is asked for again.
+                self._mem[self._cache_key(src)] = dst
                 self._cache_put(key, src, dst, provider=used_provider)
                 for i in pending[src]:
                     results[i] = dst

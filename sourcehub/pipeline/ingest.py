@@ -34,6 +34,7 @@ from ..db.models import (
     CanonicalProduct,
     CrawlRun,
     FeedSource,
+    Image,
     Offer,
     OfferSpec,
     OfferVariant,
@@ -49,7 +50,7 @@ from ..scrapers.base import NotListed
 from ..util.money import FxConverter
 from ..util.text import find_gtin, normalize_gtin, normalize_spec_key, truncate
 from .categories import Categorizer, recount_categories
-from .images import ImageStore
+from .images import ImageStore, _upgrade_url
 from .matching import MatchEngine, rebuild_product
 from .translate import Translator
 
@@ -133,7 +134,7 @@ def ingest_offer(ctx: IngestContext, raw: RawOffer, *, fetch_images: bool = True
 
     if fetch_images and raw.image_urls:
         ctx.images.ingest_many(
-            raw.image_urls, offer_id=offer.id, referer=offer.url, limit=8
+            raw.image_urls, offer_id=offer.id, referer=offer.url, limit=PICTURES
         )
 
     specs = list(session.scalars(select(OfferSpec).where(OfferSpec.offer_id == offer.id)).all())
@@ -440,6 +441,9 @@ def _batched(iterable, size: int):
         yield batch
 
 
+# Pictures saved per listing.
+PICTURES = 8
+
 # ------------------------------------------------------------ detail concurrency
 
 
@@ -563,7 +567,7 @@ def _run_sources(
     Shared by keyword search (``crawl_site``) and category-tree crawling
     (``crawl_site_categories``) -- everything past "here is an iterator of
     RawOffer" is identical: batch, decide what needs a detail fetch, ingest,
-    commit per batch so a late crash does not lose the run.
+    commit per offer so a late crash does not lose the run.
     """
     stats = IngestStats()
     gate = gate or _DetailGate(site_key)
@@ -597,17 +601,23 @@ def _run_sources(
 
                         enriched = _fetch_details_parallel(detail_adapters, to_fetch, gate)
 
-                        for raw in enriched + passthrough:
+                        batch = enriched + passthrough
+                        _load_ahead(ctx, batch)
+                        for raw in batch:
                             try:
                                 known = _known_offer(session, ctx, raw)
                                 _keep_known(raw, known)
                                 _keep_price(raw, known)
                                 ingest_offer(ctx, raw)
+                                # Per offer: others can write in between, and a failed save
+                                # undoes only itself.
+                                session.commit()
                                 if known is not None:
                                     run_stats.updated += 1
                                 else:
                                     run_stats.new += 1
                             except Exception as e:
+                                session.rollback()
                                 run_stats.errors += 1
                                 log.warning(
                                     "[%s] failed to ingest %s: %s",
@@ -729,6 +739,9 @@ def crawl_all(
 
     A whole sweep takes hours. Site after site, an interruption would let the next sweep
     begin with the same site again, and the last ones would never get a turn.
+
+    A site that gives nothing ``CRAWL_GIVE_UP`` times in a row waits until the others are
+    done, because it may be the connection that is down. After as many again it is left alone.
     """
     cfg = load_crawl_config()
     keys = list(site_keys or cfg.enabled_sites())
@@ -736,11 +749,24 @@ def crawl_all(
     out: dict[str, IngestStats] = {}
     gates = {key: _DetailGate(key) for key in keys}
     turns = _crawl_turns(keys, list(keywords or cfg.keywords))
-    for done, (key, keyword) in enumerate(turns):
+    total_turns, second_try = len(turns), False
+    nothing: Counter[str] = Counter()
+    waiting: list[tuple[str, str]] = []
+    done = 0
+    while turns or waiting:
+        if not turns:
+            turns, waiting, second_try = waiting, [], True
+            nothing.clear()
+        key, keyword = turns.pop(0)
+        if nothing[key] >= CRAWL_GIVE_UP:
+            if not second_try:
+                waiting.append((key, keyword))
+            continue
         if stop_at is not None and time.monotonic() >= stop_at:
             log.info("crawl.max_hours is over: %s of %s searches done, the next crawl goes on "
-                     "with the others", done, len(turns))
+                     "with the others", done, total_turns)
             break
+        done += 1
         log.info("=== crawling %s: %s ===", key, keyword)
         try:
             stats = crawl_site(
@@ -750,6 +776,10 @@ def crawl_all(
         except Exception as e:
             log.error("site %s failed entirely: %s", key, e)
             stats = IngestStats(errors=1)
+        nothing[key] = 0 if stats.seen else nothing[key] + 1
+        if nothing[key] == CRAWL_GIVE_UP:
+            log.warning("[%s] %s searches in a row gave nothing: %s", key, CRAWL_GIVE_UP,
+                        "left alone until the next crawl" if second_try else "its others wait until the end")
         total = out.setdefault(key, IngestStats())
         for field in ("seen", "new", "updated", "skipped", "errors"):
             setattr(total, field, getattr(total, field) + getattr(stats, field))
@@ -769,12 +799,14 @@ def _crawl_turns(keys: list[str], keywords: list[str]) -> list[tuple[str, str]]:
     """Every (site, keyword), never crawled first, then by when it was last begun.
 
     Begun and not finished: a search that always breaks the crawl may not hold up the others.
+    One that failed or found nothing does not count, so it is tried again soon.
     """
     with session_scope() as session:
         begun = {
             (site, query): _aware(at) for site, query, at in session.execute(
                 select(CrawlRun.site_key, CrawlRun.query, func.max(CrawlRun.started_at))
-                .where(CrawlRun.mode == "search", CrawlRun.site_key.in_(keys))
+                .where(CrawlRun.mode == "search", CrawlRun.site_key.in_(keys),
+                       or_(CrawlRun.finished_at.is_(None), CrawlRun.ok.is_(True) & (CrawlRun.offers_seen > 0)))
                 .group_by(CrawlRun.site_key, CrawlRun.query))
         }
     never = dt.datetime.min.replace(tzinfo=dt.timezone.utc)
@@ -786,6 +818,8 @@ def _crawl_turns(keys: list[str], keywords: list[str]) -> list[tuple[str, str]]:
 # next refresh: asking a bot check again only deepens the block, and a site that is down
 # takes a minute per offer to say so.
 REFRESH_GIVE_UP = 5
+# The same for a crawl, counted in searches that failed or found nothing.
+CRAWL_GIVE_UP = 3
 GONE_AFTER = dt.timedelta(hours=12)
 
 
@@ -1036,16 +1070,18 @@ def deactivate_stale(days: int = 30, *, crawled: CrawlConfig | None = None) -> i
 
 
 def _fully_crawled(session: Session, keywords: Sequence[str], since: dt.datetime) -> list[str]:
-    """Sites where a search for every keyword finished since then, and that showed listings."""
+    """Sites where a search for every keyword showed listings since then.
+
+    One without listings may have met a dead connection, which looks the same.
+    """
     done: dict[str, set[str]] = {}
-    seen: Counter[str] = Counter()
-    for site, query, offers in session.execute(
-        select(CrawlRun.site_key, CrawlRun.query, CrawlRun.offers_seen).where(
-            CrawlRun.mode == "search", CrawlRun.ok.is_(True), CrawlRun.finished_at >= since)
+    for site, query in session.execute(
+        select(CrawlRun.site_key, CrawlRun.query).where(
+            CrawlRun.mode == "search", CrawlRun.ok.is_(True), CrawlRun.finished_at >= since,
+            CrawlRun.offers_seen > 0)
     ):
         done.setdefault(site, set()).add(query)
-        seen[site] += offers or 0
-    return [site for site, queries in done.items() if keywords and set(keywords) <= queries and seen[site]]
+    return [site for site, queries in done.items() if keywords and set(keywords) <= queries]
 
 
 def recheck_prices(site_key: str, prices: Sequence[float], *, dry_run: bool = False) -> dict[str, int]:
@@ -1135,6 +1171,32 @@ def _known_offer(session: Session, ctx: IngestContext, raw: RawOffer) -> Optiona
 
 def _aware(value: dt.datetime) -> dt.datetime:
     return value if value.tzinfo else value.replace(tzinfo=dt.timezone.utc)
+
+
+def _load_ahead(ctx: IngestContext, batch: list[RawOffer]) -> None:
+    """Get pictures and translations before the writes begin.
+
+    SQLite has one writer at a time, so nothing may wait for the network during a write.
+    """
+    session, wanted, texts = ctx.session, {}, {}
+    for raw in batch:
+        raw.image_urls = list(raw.image_urls or [])[:PICTURES]
+        known = _known_offer(session, ctx, raw)
+        have = set() if known is None else set(
+            session.scalars(select(Image.src_url).where(Image.offer_id == known.id)))
+        wanted.update((url, raw.url) for url in raw.image_urls if _upgrade_url(url) not in have)
+        # As they are stored, or the translator would not know them again.
+        texts.update(dict.fromkeys([
+            (raw.title or "")[:512], (raw.description or "")[:20000], truncate(raw.shipping_note, 512),
+            truncate(raw.fees_note, 512), *((s.key or "").strip()[:200] for s in raw.specs),
+            *((s.value or "")[:1000] for s in raw.specs), *((v.name or v.sku or "")[:300] for v in raw.variants),
+        ]))
+    session.commit()
+    ctx.images.prefetch(wanted)
+    todo = [t for t in texts if t]
+    for start in range(0, len(todo), 40):  # one question to the translator, then its answers are saved
+        ctx.translator.translate_many(todo[start:start + 40])
+        session.commit()
 
 
 def _start_run(site_key: str, mode: str, query: str | None) -> int:
