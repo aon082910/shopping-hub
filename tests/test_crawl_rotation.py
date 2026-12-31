@@ -56,7 +56,7 @@ def clear() -> None:
         s.execute(delete(Offer))
 
 
-def order(cfg=None, stop_after=None, fail=(), **kw) -> list[tuple[str, str]]:
+def order(cfg=None, stop_after=None, fail=(), empty=(), **kw) -> list[tuple[str, str]]:
     done: list[tuple[str, str]] = []
 
     def fake(site, keywords, **_):
@@ -67,7 +67,7 @@ def order(cfg=None, stop_after=None, fail=(), **kw) -> list[tuple[str, str]]:
             run(site, word, 0)
         if site in fail:
             raise RuntimeError("shop is broken")
-        return ingest.IngestStats(seen=1)
+        return ingest.IngestStats(seen=0 if site in empty else 1)
 
     real = ingest.crawl_site, ingest.load_crawl_config
     ingest.crawl_site, ingest.load_crawl_config = fake, lambda *a: cfg or config()
@@ -100,6 +100,22 @@ def test_order() -> None:
     check("a shop that breaks does not stop the rest", order(fail=("dhgate",)), every)
     check("and its error is counted", order.result["dhgate"].errors, 2)
     clear()
+    run("aliexpress", "hub", 1, ok=False), run("aliexpress", "lamp", 2)
+    run("dhgate", "hub", 1, seen=0), run("dhgate", "lamp", 2)
+    run("ebay", "hub", 3), run("ebay", "lamp", 4)
+    check("failed or empty searches come first", order(),
+          [("aliexpress", "hub"), ("dhgate", "hub"), ("ebay", "lamp"), ("ebay", "hub"),
+           ("aliexpress", "lamp"), ("dhgate", "lamp")])
+    clear()
+    five = config(keywords=["a", "b", "c", "d", "e"])
+    got = order(five, empty=("dhgate",))
+    check("a shop that gives nothing three times in a row waits", [w for s, w in got if s == "dhgate"][:3], ["a", "b", "c"])
+    check("until the others are done, and then gets one more try", got[13:], [("dhgate", "d"), ("dhgate", "e")])
+    clear()
+    seven = config(keywords=list("abcdefgh"))
+    check("three more without a result end it for this crawl",
+          len([1 for s, _ in order(seven, fail=("dhgate",)) if s == "dhgate"]), 6)
+    clear()
     check("named shops and words only", order(site_keys=["ebay"], keywords=["cable"]), [("ebay", "cable")])
     clear()
     check("no new keyword after max_hours", order(config(max_hours=0.0000001))[1:], [])
@@ -129,6 +145,9 @@ def test_retire() -> None:
     run("ebay", "hub", 1)
     run("ebay", "lamp", 1, ok=False)
     check("only the shop with every keyword done and listings found", left(config()), ["dhgate", "ebay"])
+    clear()
+    run("aliexpress", "hub", 1), run("aliexpress", "lamp", 1, seen=0)
+    check("an empty search does not count", left(config()), ["aliexpress", "dhgate", "ebay"])
     clear()
     run("aliexpress", "hub", 1), run("aliexpress", "lamp", 40)
     check("a crawl from before the limit does not count", left(config()), ["aliexpress", "dhgate", "ebay"])
