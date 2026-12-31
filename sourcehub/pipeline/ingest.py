@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from typing import Iterable, Optional, Sequence
 
 from sqlalchemy import case, func, or_, select, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from ..config import CrawlConfig, load_crawl_config
@@ -605,13 +606,7 @@ def _run_sources(
                         _load_ahead(ctx, batch)
                         for raw in batch:
                             try:
-                                known = _known_offer(session, ctx, raw)
-                                _keep_known(raw, known)
-                                _keep_price(raw, known)
-                                ingest_offer(ctx, raw)
-                                # Per offer: others can write in between, and a failed save
-                                # undoes only itself.
-                                session.commit()
+                                known = _save_offer(ctx, raw)
                                 if known is not None:
                                     run_stats.updated += 1
                                 else:
@@ -1197,6 +1192,28 @@ def _load_ahead(ctx: IngestContext, batch: list[RawOffer]) -> None:
     for start in range(0, len(todo), 40):  # one question to the translator, then its answers are saved
         ctx.translator.translate_many(todo[start:start + 40])
         session.commit()
+
+
+def _save_offer(ctx: IngestContext, raw: RawOffer) -> Optional[Offer]:
+    """Save one offer on its own. Returns the offer it was before, None for a new one.
+
+    Per offer: others can write in between, and a failed save undoes only itself. One that
+    waited in vain for another writer is tried once more.
+    """
+    session = ctx.session
+    for last in (False, True):
+        try:
+            known = _known_offer(session, ctx, raw)
+            _keep_known(raw, known)
+            _keep_price(raw, known)
+            ingest_offer(ctx, raw)
+            session.commit()
+            return known
+        except OperationalError as e:
+            if last or "locked" not in str(e.orig):
+                raise
+            session.rollback()
+    return None
 
 
 def _start_run(site_key: str, mode: str, query: str | None) -> int:

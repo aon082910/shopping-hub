@@ -28,10 +28,11 @@ import logging
 from dataclasses import dataclass
 from typing import Optional
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from ..db.models import CanonicalProduct, Image, Offer
+from ..db.search import phash_band
 from .images import compute_phash, hamming
 
 log = logging.getLogger(__name__)
@@ -86,7 +87,7 @@ def phash_of_bytes(data: bytes) -> str:
 def _band_candidates(session: Session, phash: str, cap: int = 2000) -> dict[int, str]:
     """Image id -> phash for rows sharing at least one 16-bit band."""
     clauses = [
-        func.substr(Image.phash, i * 4 + 1, 4) == phash[i * 4:(i + 1) * 4]
+        phash_band(i) == phash[i * 4:(i + 1) * 4]
         for i in range(4)
     ]
     rows = session.execute(
