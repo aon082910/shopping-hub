@@ -555,7 +555,7 @@ def _phash_band_filters(phashes: list[str]):
     dominates these marketplaces. Larger distances are still caught via the title
     and spec candidate paths.
     """
-    from sqlalchemy import func as sa_func
+    from ..db.search import phash_band
 
     filters = []
     for ph in phashes[:2]:
@@ -563,7 +563,7 @@ def _phash_band_filters(phashes: list[str]):
             continue
         for i in range(4):
             band = ph[i * 4 : (i + 1) * 4]
-            filters.append((sa_func.substr(Image.phash, i * 4 + 1, 4), band))
+            filters.append((phash_band(i), band))
     return filters
 
 

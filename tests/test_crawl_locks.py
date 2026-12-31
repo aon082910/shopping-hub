@@ -24,12 +24,14 @@ os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "openai"
 
 from PIL import Image as PILImage  # noqa: E402
-from sqlalchemy import func, select  # noqa: E402
+from sqlalchemy import event, func, select, text  # noqa: E402
 from sqlalchemy.exc import OperationalError  # noqa: E402
 
+from sourcehub.config import load_crawl_config  # noqa: E402
 from sourcehub.db.models import CrawlRun, Image, Offer  # noqa: E402
-from sourcehub.db.session import init_db, session_scope  # noqa: E402
+from sourcehub.db.session import get_engine, init_db, session_scope  # noqa: E402
 from sourcehub.pipeline import ingest, translate  # noqa: E402
+from sourcehub.pipeline.matching import MatchEngine  # noqa: E402
 from sourcehub.scrapers.base import RawOffer  # noqa: E402
 from sourcehub.util.http import Fetcher  # noqa: E402
 
@@ -119,6 +121,24 @@ def main() -> int:
     check("nor when the translator is down", bool(NET["translation"]) and all(NET["translation"]))
     translation.down = False
 
+    print("\nthe search for the same picture, which runs during a write")
+    with session_scope() as s:
+        s.execute(text("drop index if exists ix_img_phash_1"))  # as in a database from before
+    init_db()
+    plans: list[str] = []
+
+    def explain(conn, cursor, statement, parameters, context, many):
+        if "FROM images" in statement and "substr" in statement:
+            plans.extend(row[3] for row in cursor.connection.execute("explain query plan " + statement, parameters))
+
+    with session_scope() as s:
+        event.listen(get_engine(), "before_cursor_execute", explain)
+        offer = s.scalars(select(Offer)).first()
+        found = {p.id for p in MatchEngine(s, load_crawl_config())._candidates(offer)}
+        event.remove(get_engine(), "before_cursor_execute", explain)
+        check("finds the product with that picture", offer.canonical_id in found)
+    check("asks an index and never reads all pictures", bool(plans) and all("USING INDEX" in p for p in plans))
+
     print("\none listing cannot be saved")
     real, calls = ingest.ingest_offer, []
 
@@ -129,12 +149,15 @@ def main() -> int:
             ctx.session.flush()  # breaks the unique rule, as a lock would break the flush
         if raw.site_product_id == "c2":
             raise OperationalError("insert", {}, Exception("database is locked"))
+        if raw.site_product_id == "c3" and calls.count("c3") == 1:
+            raise OperationalError("insert", {}, Exception("database is locked"))
         return real(ctx, raw, **kw)
 
     ingest.ingest_offer = broken
     stats = ingest.crawl_site("taobao", ["c"])
     ingest.ingest_offer = real
-    check("only the broken ones are lost", (stats.new, stats.errors, len(calls)), (10, 2, 12))
+    check("only the broken ones are lost", (stats.new, stats.errors), (10, 2))
+    check("a lock is tried once more, another error is not", [calls.count(c) for c in ("c0", "c1", "c2", "c3")], [1, 1, 2, 2])
     with session_scope() as s:
         check("the others are saved", s.scalar(select(func.count(Offer.id)).where(Offer.site_product_id.like("c%"))), 10)
         check("the search counts as finished", s.scalar(select(CrawlRun.ok).order_by(CrawlRun.id.desc())), True)

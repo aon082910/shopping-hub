@@ -20,7 +20,7 @@ import re
 import time
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import String, literal_column, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -48,12 +48,18 @@ def is_sqlite(bind: Any) -> bool:
 
 
 # Expression indexes backing the LSH band lookup in pipeline/matching.py. Without
-# these, every candidate-generation call table-scans images.
+# these, every candidate-generation call table-scans images. Query with ``phash_band``:
+# SQLite does not use them when the numbers arrive as parameters.
 PHASH_BAND_DDL = [
     f"CREATE INDEX IF NOT EXISTS ix_img_band{i} "
     f"ON images (substr(phash, {i * 4 + 1}, 4))"
     for i in range(4)
 ]
+
+
+def phash_band(i: int):
+    """Band ``i`` (0-3) of ``images.phash``, written exactly as in its index."""
+    return literal_column(f"substr(images.phash, {int(i) * 4 + 1}, 4)", String)
 
 
 def ensure_fts(engine: Engine) -> None:
