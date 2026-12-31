@@ -207,7 +207,7 @@ class Auth:
         if logging.getLogger().handlers:
             log.warning(msg)
         else:  # no logging set up (bare uvicorn): still reach docker logs
-            print(f"[shoppinghub] {msg}", file=sys.stderr, flush=True)
+            print(f"[shopping-hub] {msg}", file=sys.stderr, flush=True)
         if self._hook is not None:
             self._hook(code)
 
