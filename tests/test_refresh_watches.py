@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from watch_helpers import Webhook, add_product, add_watch, check, finish, set_offer
 
-from sourcehub import scheduler
-from sourcehub.db.session import init_db
+from shoppinghub import scheduler
+from shoppinghub.db.session import init_db
 
 
 def main() -> int:

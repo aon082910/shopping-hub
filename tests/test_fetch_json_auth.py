@@ -104,13 +104,13 @@ def main() -> None:
               f"Run `python -m playwright install chromium` to exercise this test.")
         return
 
-    from sourcehub.util.browser import BrowserSession
+    from shoppinghub.util.browser import BrowserSession
 
     srv = HTTPServer(("127.0.0.1", 0), _Handler)
     port = srv.server_port
     threading.Thread(target=srv.serve_forever, daemon=True).start()
 
-    tmp_profile = Path(tempfile.mkdtemp(prefix="sourcehub_jwt_test_"))
+    tmp_profile = Path(tempfile.mkdtemp(prefix="shoppinghub_jwt_test_"))
     try:
         scenarios = [
             ("localStorage, bare string", "localStorage", "bare"),

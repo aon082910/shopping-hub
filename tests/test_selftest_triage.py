@@ -17,25 +17,25 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_triage_"))
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_triage_"))
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "none"
 for _key in ("EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "BESTBUY_API_KEY",
              "OCTOPART_CLIENT_ID", "OCTOPART_CLIENT_SECRET"):
     os.environ[_key] = ""
 
-from sourcehub import selftest  # noqa: E402
-from sourcehub.scrapers.base import RawOffer  # noqa: E402
-from sourcehub.scrapers.registry import get_adapter  # noqa: E402
-from sourcehub.util.http import BlockedError, Fetcher, FetchError, Response  # noqa: E402
+from shoppinghub import selftest  # noqa: E402
+from shoppinghub.scrapers.base import RawOffer  # noqa: E402
+from shoppinghub.scrapers.registry import get_adapter  # noqa: E402
+from shoppinghub.util.http import BlockedError, Fetcher, FetchError, Response  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location(
     "ci_health", ROOT / ".github" / "scripts" / "ci_health.py")
 ci_health = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ci_health)
 
-log = logging.getLogger("sourcehub.scrapers.fake")
+log = logging.getLogger("shoppinghub.scrapers.fake")
 
 FAILS: list[str] = []
 
@@ -85,7 +85,7 @@ def status_of(*script):
 
 
 def site_status(key, text, legacy=False):
-    from sourcehub.config import CrawlConfig
+    from shoppinghub.config import CrawlConfig
 
     cfg = CrawlConfig({"sites": {key: {"extract": "legacy"}}}) if legacy else None
     adapter = get_adapter(key, cfg)
@@ -98,7 +98,7 @@ OFFER = RawOffer(site_key="fake", site_product_id="1", title="t", url="https://x
 
 REPORT = """Self-test
 ------------------------------------------------------------------------
-07:06:54 WARNING sourcehub.scrapers.alibaba   [alibaba] page 1 failed: ERROR
+07:06:54 WARNING shoppinghub.scrapers.alibaba   [alibaba] page 1 failed: ERROR
   dhgate          ok      5 listings, 5 priced, 5 with images
                           e.g. 'ok FAIL ERROR'
   alibaba         BLOCKED captcha page served
@@ -112,7 +112,7 @@ What the other results mean:
 
 
 def main() -> int:
-    logging.getLogger("sourcehub").setLevel(logging.INFO)
+    logging.getLogger("shoppinghub").setLevel(logging.INFO)
 
     print("\nWhy a search came back empty")
     check("a 403 is a block", status_of(BlockedError("HTTP 403", 403)), "BLOCKED")
@@ -133,7 +133,7 @@ def main() -> int:
 
     print("\nFetcher")
     plain = Fetcher(plain=True, retries=1, proxy="")
-    check("a plain client names itself", plain.headers, {"User-Agent": "sourcehub"})
+    check("a plain client names itself", plain.headers, {"User-Agent": "shopping-hub"})
 
     print("\nWhat the adapters report")
     captcha = "<html>" + "x" * 80000 + "/_____tmd_____/verify</html>"

@@ -8,6 +8,14 @@ Sites that don't ship to the US are marked, and the product page shows what a fo
 
 Image: [allornothing/shopping-hub](https://hub.docker.com/r/allornothing/shopping-hub) · Source: [AllorNothingHQ/shopping-hub](https://github.com/AllorNothingHQ/shopping-hub)
 
+## Renamed from SourceHub (2.3.0)
+
+An existing install needs no change. The old `SOURCEHUB_*` settings still work (the matching
+`SHOPPINGHUB_*` name wins if both are set), an existing `sourcehub.db` stays in use, old
+backups still count towards the backup limit, and `python -m sourcehub.cli` still runs.
+From 2.3.0 the `.env` file in `/config` is read as well: check it, because settings
+written there earlier were ignored and now apply.
+
 ## Install
 
 **Unraid:** search **shopping-hub** in Apps and keep `--shm-size=1g` in Extra Parameters. The full walkthrough is in `UNRAID.md`.
@@ -29,7 +37,7 @@ Open `http://127.0.0.1:8000`. There's a `docker-compose.yml` in the repo too.
 | `AUTH_USERNAME` | `aon0829` | The sign-in account's name |
 | `TRUSTED_PROXIES` | empty | IPs or CIDRs of reverse proxies whose forwarding headers are believed. **Set it behind a tunnel or proxy** (AoN Sign-In S-RATE-4): 50 failed sign-ins in 15 minutes from one client address block that address for every user name, and with it empty every visitor has the proxy's address, so 50 wrong tries by anyone lock everyone out for up to 15 minutes. List the address the tunnel's or proxy's requests arrive from (look at `client=` in a sign-in log line); the proxy must send `X-Forwarded-For`. |
 | `CORS_ORIGINS` | empty | Other full origins (`https://host`) allowed to send signed-in writes. Rarely needed |
-| `SOURCEHUB_PROXY` | none | Optional residential proxy for heavy crawling |
+| `SHOPPINGHUB_PROXY` | none | Optional residential proxy for heavy crawling |
 | `SPIDERHUB_URL` | empty | Address of Spider-Hub's data API, for example `http://192.0.2.10:8788`. See **Shops from Spider-Hub** |
 | `SPIDERHUB_APP_KEY` | empty | The key for apps from Spider-Hub's Settings. Set it in the container template, never in a file in the repo |
 | `OIDC_ISSUER` | empty | Single sign-on provider address (for example `https://auth.example.com`). Single sign-on stays off until this, `OIDC_CLIENT_ID` and `OIDC_REDIRECT_URL` are set |
@@ -40,7 +48,7 @@ Open `http://127.0.0.1:8000`. There's a `docker-compose.yml` in the repo too.
 
 ## Sign in
 
-Every page needs a signed-in session (the AoN Sign-In Spec 2.1.0, vendored in `sourcehub/aon_signin/`; the second step and single sign-on use its `one_account.py`, `seal.py` and `sso.py`). No password ships with the app.
+Every page needs a signed-in session (the AoN Sign-In Spec 2.1.0, vendored in `shoppinghub/aon_signin/`; the second step and single sign-on use its `one_account.py`, `seal.py` and `sso.py`). No password ships with the app.
 
 1. Start the container and open its log (`docker logs shopping-hub`, or on Unraid Docker > shopping-hub > Logs). It prints a setup code like `ABCD-EFGH-JKMN-PQRS`.
 2. Open Shopping Hub **from your home network** (first login is refused through the internet or a tunnel). You land on **First login**.
@@ -49,10 +57,10 @@ Every page needs a signed-in session (the AoN Sign-In Spec 2.1.0, vendored in `s
 Forgot the password? Run this, then use the new code from the log (it shows within a minute):
 
 ```bash
-docker exec -u 99:100 shopping-hub python -m sourcehub.cli reset-password
+docker exec -u 99:100 shopping-hub python -m shoppinghub.cli reset-password
 ```
 
-On a plain checkout, run `python -m sourcehub.cli reset-password` while the server runs, and read the code in the server's console.
+On a plain checkout, run `python -m shoppinghub.cli reset-password` while the server runs, and read the code in the server's console.
 
 Sessions last 30 days. Change the password or sign out on the **Account** page; a password change signs out every other browser. Ten wrong passwords in 15 minutes block that address and name for the rest of the window.
 
@@ -68,7 +76,7 @@ Use the `slim` tag if you don't want the bundled browser (about 0.3 GB instead o
 
 ## How the pages are read
 
-Each site is parsed by a recipe: a small YAML file of ordered rules for a listing and for a product page, in `sourcehub/recipes/<site>/`. A rule can read the site's own JSON, its schema.org markup, a CSS selector or a URL shape, and every field has a fallback list, so ordinary markup reshuffles do not break a site. Where a shop has no working search at all, the recipe reads its product sitemap instead.
+Each site is parsed by a recipe: a small YAML file of ordered rules for a listing and for a product page, in `shoppinghub/recipes/<site>/`. A rule can read the site's own JSON, its schema.org markup, a CSS selector or a URL shape, and every field has a fallback list, so ordinary markup reshuffles do not break a site. Where a shop has no working search at all, the recipe reads its product sitemap instead.
 
 When a page stops matching, the crawl asks the configured LLM gateway for new rules and keeps them only if the repair finds at least as many listings as the site usually does. Learned rules live in `/config/recipes/` (shipped ones in the image), the last three versions are kept, and a site repairs at most once every 6 hours. `extract: legacy` in a site's block of `config.yaml` pins a site back to its hand-written adapter where one still exists (the API sites and the category walkers); sites that are recipe-only are parsed by their recipe regardless. `heal: false` turns repair off for it.
 
@@ -93,13 +101,13 @@ Good to know:
 ## Exporting for another app
 
 The catalog can be handed to another app or to an agent in a portable shape
-(`sourcehub/pipeline/portable.py` has the schema):
+(`shoppinghub/pipeline/portable.py` has the schema):
 
-    python -m sourcehub.cli export --format jsonl --out catalog.jsonl
-    python -m sourcehub.cli export --format json --site madeinchina --out mde.json
-    python -m sourcehub.cli export --format csv --q "usb hub" --out usb.csv
+    python -m shoppinghub.cli export --format jsonl --out catalog.jsonl
+    python -m shoppinghub.cli export --format json --site madeinchina --out mde.json
+    python -m shoppinghub.cli export --format csv --q "usb hub" --out usb.csv
 
-Or run the MCP server (`python -m sourcehub.mcp_server`, stdio) and let Claude or
+Or run the MCP server (`python -m shoppinghub.mcp_server`, stdio) and let Claude or
 another MCP client call `search_products`, `get_product`, `list_sites`,
 `export_products`, `export_schema` and `crawl_site` directly.
 

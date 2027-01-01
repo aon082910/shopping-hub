@@ -19,18 +19,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_vpicker_"))
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_vpicker_"))
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "none"
 
 from signin_helpers import signed_in  # noqa: E402
 
-from sourcehub.api.main import app, offer_view  # noqa: E402
-from sourcehub.db.models import CanonicalProduct, Offer  # noqa: E402
-from sourcehub.db.session import init_db, session_scope  # noqa: E402
-from sourcehub.pipeline.ingest import IngestContext, ingest_offer  # noqa: E402
-from sourcehub.scrapers.base import RawOffer, RawVariant  # noqa: E402
+from shoppinghub.api.main import app, offer_view  # noqa: E402
+from shoppinghub.db.models import CanonicalProduct, Offer  # noqa: E402
+from shoppinghub.db.session import init_db, session_scope  # noqa: E402
+from shoppinghub.pipeline.ingest import IngestContext, ingest_offer  # noqa: E402
+from shoppinghub.scrapers.base import RawOffer, RawVariant  # noqa: E402
 
 FAILS: list[str] = []
 

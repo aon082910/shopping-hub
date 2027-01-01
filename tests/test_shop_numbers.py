@@ -13,18 +13,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_numbers_"))
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_numbers_"))
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "none"
 
 from sqlalchemy import select  # noqa: E402
 
-from sourcehub import cli  # noqa: E402
-from sourcehub.db.models import CanonicalProduct, Image, MatchReview, Offer, Site  # noqa: E402
-from sourcehub.db.search import index_product  # noqa: E402
-from sourcehub.db.session import init_db, session_scope  # noqa: E402
-from sourcehub.pipeline.matching import MatchEngine  # noqa: E402
+from shoppinghub import cli  # noqa: E402
+from shoppinghub.db.models import CanonicalProduct, Image, MatchReview, Offer, Site  # noqa: E402
+from shoppinghub.db.search import index_product  # noqa: E402
+from shoppinghub.db.session import init_db, session_scope  # noqa: E402
+from shoppinghub.pipeline.matching import MatchEngine  # noqa: E402
 
 FAILS: list[str] = []
 R270, R560, R680 = (f"Resistor {n}K Ohm 5% 1/4W (25-Pack)" for n in (270, 560, 680))

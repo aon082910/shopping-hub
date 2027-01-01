@@ -18,9 +18,9 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_refresh_"))
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_refresh_"))
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "none"
 os.environ["ALIEXPRESS_APP_KEY"] = "test_key"
 os.environ["ALIEXPRESS_APP_SECRET"] = "test_secret"
@@ -28,14 +28,14 @@ os.environ["ALIEXPRESS_TRACKING_ID"] = "test"
 
 from sqlalchemy import select  # noqa: E402
 
-from sourcehub.config import CrawlConfig, get_settings  # noqa: E402
-from sourcehub.db.models import Offer, Site  # noqa: E402
-from sourcehub.db.session import init_db, session_scope  # noqa: E402
-from sourcehub.pipeline import ingest  # noqa: E402
-from sourcehub.scrapers import aliexpress, get_adapter  # noqa: E402
-from sourcehub.scrapers.aliexpress import AliExpressAdapter  # noqa: E402
-from sourcehub.scrapers.base import RawOffer, SiteAdapter  # noqa: E402
-from sourcehub.util.http import BlockedError, FetchError, Response  # noqa: E402
+from shoppinghub.config import CrawlConfig, get_settings  # noqa: E402
+from shoppinghub.db.models import Offer, Site  # noqa: E402
+from shoppinghub.db.session import init_db, session_scope  # noqa: E402
+from shoppinghub.pipeline import ingest  # noqa: E402
+from shoppinghub.scrapers import aliexpress, get_adapter  # noqa: E402
+from shoppinghub.scrapers.aliexpress import AliExpressAdapter  # noqa: E402
+from shoppinghub.scrapers.base import RawOffer, SiteAdapter  # noqa: E402
+from shoppinghub.util.http import BlockedError, FetchError, Response  # noqa: E402
 
 get_settings.cache_clear()
 FAILS: list[str] = []
@@ -152,8 +152,8 @@ class FakeApi:
 
 def main() -> int:
     init_db()
-    logging.getLogger("sourcehub").addHandler(LOG)
-    logging.getLogger("sourcehub").setLevel(logging.INFO)
+    logging.getLogger("shoppinghub").addHandler(LOG)
+    logging.getLogger("shoppinghub").setLevel(logging.INFO)
 
     print("\na site that blocks does not hold up the others")
     for n in range(20):

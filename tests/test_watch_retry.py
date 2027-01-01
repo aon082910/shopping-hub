@@ -13,9 +13,9 @@ from watch_helpers import (
     _TMP, Webhook, add_offer, add_product, add_watch, check, finish, set_offer, site_id,
 )
 
-from sourcehub.db.models import Watch
-from sourcehub.db.session import init_db, session_scope
-from sourcehub.pipeline.watch import check_watches
+from shoppinghub.db.models import Watch
+from shoppinghub.db.session import init_db, session_scope
+from shoppinghub.pipeline.watch import check_watches
 
 
 def run_check(notify: bool = True) -> int:

@@ -17,13 +17,12 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     # Everything mutable lives under /config, which is the volume Unraid maps to
     # appdata. Nothing the app writes should land inside the image.
-    SOURCEHUB_CONFIG_DIR=/config \
-    SOURCEHUB_DB_URL=sqlite:////config/db/sourcehub.db \
-    SOURCEHUB_MEDIA_DIR=/config/media \
-    SOURCEHUB_BROWSER_PROFILE=/config/browser_profile \
-    SOURCEHUB_HEADLESS=true \
-    SOURCEHUB_MODE=serve \
-    SOURCEHUB_PORT=8000 \
+    # Image defaults have their own names, so they never override a setting you
+    # make, under the new name or the old one (see shoppinghub/envnames.py).
+    SHOPPINGHUB_IMAGE_CONFIG_DIR=/config \
+    SHOPPINGHUB_IMAGE_HEADLESS=true \
+    SHOPPINGHUB_IMAGE_MODE=serve \
+    SHOPPINGHUB_IMAGE_PORT=8000 \
     PUID=99 \
     PGID=100 \
     UMASK=022 \
@@ -41,6 +40,8 @@ RUN scrapling install || true
 # displace the build the Playwright package expects; put that one back so the
 # Playwright sites (Temu, 1688, AliExpress detail) still launch.
 RUN python -m playwright install chromium
+COPY shoppinghub/ ./shoppinghub/
+# The old package name, for scripts that still use it.
 COPY sourcehub/ ./sourcehub/
 COPY config.yaml providers.yaml duty.yaml freight.yaml ./
 COPY docker/entrypoint.sh /entrypoint.sh
@@ -55,7 +56,7 @@ EXPOSE 8000
 VOLUME ["/config"]
 
 HEALTHCHECK --interval=60s --timeout=10s --start-period=40s --retries=3 \
-    CMD python -c "import urllib.request,os,sys; \
-sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:'+os.environ.get('SOURCEHUB_PORT','8000')+'/healthz', timeout=8).status==200 else 1)"
+    CMD python -c "import urllib.request,sys; from shoppinghub.envnames import env,load_env_files; load_env_files(); \
+sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:'+(env('PORT') or '8000')+'/healthz', timeout=8).status==200 else 1)"
 
 ENTRYPOINT ["/entrypoint.sh"]

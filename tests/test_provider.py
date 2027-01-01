@@ -20,12 +20,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_prov_"))
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_prov_"))
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["CN_PROVIDER_KEY"] = "test-key"
 
-from sourcehub.scrapers.provider import (  # noqa: E402
+from shoppinghub.scrapers.provider import (  # noqa: E402
     ProviderClient,
     ProviderError,
     dig,
@@ -331,15 +331,15 @@ def test_probe_on_a_detail_only_preset():
 
 def _adapter(site_key="taobao", **site_cfg):
     """Build a real adapter with an inline crawl config."""
-    from sourcehub.config import CrawlConfig
-    from sourcehub.scrapers.registry import get_adapter
+    from shoppinghub.config import CrawlConfig
+    from shoppinghub.scrapers.registry import get_adapter
 
     return get_adapter(site_key, CrawlConfig({"sites": {site_key: site_cfg}}))
 
 
 def _with_key(value: str | None):
     """Set/clear CN_PROVIDER_KEY and bust the cached Settings."""
-    from sourcehub.config import get_settings
+    from shoppinghub.config import get_settings
 
     if value is None:
         os.environ.pop("CN_PROVIDER_KEY", None)
@@ -430,7 +430,7 @@ def test_no_key_preset_still_activates_the_provider():
 
 def test_hybrid_detail_flow():
     print("\nhybrid detail flow")
-    from sourcehub.scrapers.base import RawOffer
+    from shoppinghub.scrapers.base import RawOffer
 
     _with_key("test-key")
     adapter = _adapter("1688", driver="hybrid", provider_preset="otapi")
@@ -472,8 +472,8 @@ def test_detail_provider_merges_variants_onto_the_search_stage_offer():
     specifically in this merge step, not in the mapping.
     """
     print("\n_detail_provider merges variants (and price_max) onto the search-stage offer")
-    import sourcehub.agents as agents_module
-    from sourcehub.scrapers.base import RawOffer
+    import shoppinghub.agents as agents_module
+    from shoppinghub.scrapers.base import RawOffer
 
     detail_session = _FakeAgentSession(
         {"code": 200, "success": True, "data": {
@@ -546,7 +546,7 @@ class _FakeAgentSession:
 
 def test_via_agent_login_routes_through_a_browser_session():
     print("\nvia_agent_login")
-    import sourcehub.agents as agents_module
+    import shoppinghub.agents as agents_module
 
     # agent_lookup's detail_path is ["data", "result", "item"] -- a list of
     # candidate *full* paths (first hit wins), not one dotted chain, so the node
@@ -616,7 +616,7 @@ def test_usfans_resolve_then_detail():
     detail accidentally skipped it, this would catch either mistake.
     """
     print("\nusfans: resolve (anonymous, plain Fetcher) then detail (agent session)")
-    import sourcehub.agents as agents_module
+    import shoppinghub.agents as agents_module
 
     resolve_fetcher = FakeFetcher(
         {"code": 200, "msg": "操作成功",
@@ -673,7 +673,7 @@ def test_usfans_search_is_a_post_with_a_json_body():
     response doesn't even have.
     """
     print("\nusfans: keyword search is a POST with a JSON body, via the agent session")
-    import sourcehub.agents as agents_module
+    import shoppinghub.agents as agents_module
 
     # Trimmed from a real response to the two records that matter for this
     # test; the rest are identically shaped.
@@ -741,7 +741,7 @@ def test_usfans_1688_search_uses_the_real_numeric_item_id():
     compatible URL rather than USFans' own product page.
     """
     print("\nusfans: 1688 search results carry a real, reusable numeric item id")
-    import sourcehub.agents as agents_module
+    import shoppinghub.agents as agents_module
 
     search_session = _FakeAgentSession(
         {"code": 200, "msg": "操作成功", "success": True, "data": {
@@ -782,7 +782,7 @@ def test_usfans_search_origin_detail_skips_resolve():
     source-site id into that native one, which is meaningless to do twice.
     """
     print("\nusfans: skip_resolve bypasses resolve for a search-origin id")
-    import sourcehub.agents as agents_module
+    import shoppinghub.agents as agents_module
 
     detail_session = _FakeAgentSession(
         {"code": 200, "success": True, "data": {
@@ -829,7 +829,7 @@ def test_usfans_multi_sku_item_a_real_login_actually_returned():
     """
     print("\nusfans: a real multi-SKU response with a null detailUrl and a "
           "placeholder 0 price")
-    import sourcehub.agents as agents_module
+    import shoppinghub.agents as agents_module
 
     resolve_fetcher = FakeFetcher(
         {"code": 200, "data": {"itemNo": "qrEfh2Xg37nnf9l_3lpnTfyLteaF4R9wRsOcG2OdBfIe_jgcfp-VFGs"},
@@ -877,7 +877,7 @@ def test_usfans_detailurl_populated_but_wrong_is_not_trusted():
     """
     print("\nusfans: detailUrl is not merely sometimes empty -- it can be "
           "populated with a wrong URL, which 'is it empty' would miss")
-    import sourcehub.agents as agents_module
+    import shoppinghub.agents as agents_module
 
     resolve_fetcher = FakeFetcher(
         {"code": 200, "data": {"itemNo": "AhpZxqim-k6PPakxjhfWgm6RLH8Xs9QvGt4hsKzSFFwFB-V89QLpeHs"},
@@ -917,7 +917,7 @@ def test_usfans_multi_sku_variants_map_to_readable_attrs():
     top-level `properties` array and have to be cross-referenced by id.
     """
     print("\nusfans: a real multi-SKU jacket (Color x Size) maps to readable variants")
-    import sourcehub.agents as agents_module
+    import shoppinghub.agents as agents_module
 
     resolve_fetcher = FakeFetcher(
         {"code": 200, "data": {"itemNo": "opaque-jacket-token"}, "success": True}

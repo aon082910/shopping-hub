@@ -1,5 +1,5 @@
 """aon_signin/one_account.py without the web app: the second step, backup codes, sealing, the limiter flow and
-the SSO hand bind. The same tests run in List-Hub, Model Vault, Summary-Hub, SourceHub and Build-Hub (only the
+the SSO hand bind. The same tests run in List-Hub, Model Vault, Summary-Hub, Shopping Hub and Build-Hub (only the
 import lines differ). Rule IDs point at SPEC.md in the aon-signin repo."""
 
 from __future__ import annotations
@@ -19,11 +19,11 @@ import time
 
 import pytest
 
-from sourcehub.aon_signin import Limiter, limit_key, totp_code, totp_step
-from sourcehub.aon_signin.one_account import (BLOCKED, BUSY, DONE, ENDED, LINKED, REFUSED, STEP, WRONG, SecondStepError,
+from shoppinghub.aon_signin import Limiter, limit_key, totp_code, totp_step
+from shoppinghub.aon_signin.one_account import (BLOCKED, BUSY, DONE, ENDED, LINKED, REFUSED, STEP, WRONG, SecondStepError,
                                              Security, SignIn2)
-from sourcehub.aon_signin.seal import Sealer
-from sourcehub.aon_signin.sso import SSO, SSOSettings
+from shoppinghub.aon_signin.seal import Sealer
+from shoppinghub.aon_signin.sso import SSO, SSOSettings
 
 from oidc_fake import CLIENT_ID, ISSUER, REDIRECT, FakeProvider, begin  # noqa: F401  (begin: app tests)
 

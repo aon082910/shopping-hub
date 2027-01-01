@@ -1,4 +1,4 @@
-"""`sourcehub rebuild-products` recomputes every product's rollups from its listings.
+"""`shoppinghub rebuild-products` recomputes every product's rollups from its listings.
 
 rebuild_product runs only when a listing is ingested, so products whose rollups went
 stale (for example a lowest price kept after every listing lost its price, fixed in
@@ -19,15 +19,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_rebuild_"))
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_rebuild_"))
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "none"
 
-from sourcehub import cli  # noqa: E402
-from sourcehub.db.models import CanonicalProduct, Offer, Site  # noqa: E402
-from sourcehub.db.search import search_product_ids  # noqa: E402
-from sourcehub.db.session import init_db, session_scope  # noqa: E402
+from shoppinghub import cli  # noqa: E402
+from shoppinghub.db.models import CanonicalProduct, Offer, Site  # noqa: E402
+from shoppinghub.db.search import search_product_ids  # noqa: E402
+from shoppinghub.db.session import init_db, session_scope  # noqa: E402
 
 FAILS: list[str] = []
 

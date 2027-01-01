@@ -18,15 +18,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_ret_"))
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_ret_"))
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "none"
 
-from sourcehub.config import get_settings  # noqa: E402
-from sourcehub.db.models import CanonicalProduct, Image, Offer, PriceHistory, Site  # noqa: E402
-from sourcehub.db.session import init_db, session_scope  # noqa: E402
-from sourcehub.pipeline import retention  # noqa: E402
+from shoppinghub.config import get_settings  # noqa: E402
+from shoppinghub.db.models import CanonicalProduct, Image, Offer, PriceHistory, Site  # noqa: E402
+from shoppinghub.db.session import init_db, session_scope  # noqa: E402
+from shoppinghub.pipeline import retention  # noqa: E402
 
 
 def _seed() -> tuple[int, int]:
@@ -141,7 +141,7 @@ def test_media_sweep_spares_shared_and_recent_files():
 def test_backup_is_consistent_and_rotates():
     _seed()
     out = _TMP / "snaps"
-    first = retention.backup(dest=out / "sourcehub-1.db")
+    first = retention.backup(dest=out / "shopping-hub-1.db")
 
     conn = sqlite3.connect(str(first))
     try:
@@ -151,14 +151,14 @@ def test_backup_is_consistent_and_rotates():
         conn.close()
 
     for n in (2, 3, 4):
-        path = out / f"sourcehub-{n}.db"
+        path = out / f"shopping-hub-{n}.db"
         retention.backup(dest=path)
         os.utime(path, (time.time() + n, time.time() + n))  # deterministic order
 
     removed = retention.prune_backups(out, keep=2)
-    left = sorted(p.name for p in out.glob("sourcehub-*.db"))
+    left = sorted(p.name for p in out.glob("shopping-hub-*.db"))
     assert removed == 2, f"expected 2 rotated out, got {removed}"
-    assert left == ["sourcehub-3.db", "sourcehub-4.db"], f"kept the wrong ones: {left}"
+    assert left == ["shopping-hub-3.db", "shopping-hub-4.db"], f"kept the wrong ones: {left}"
     print("  backups are readable snapshots and rotate oldest-first")
 
 
@@ -166,11 +166,11 @@ def test_partial_backup_is_never_left_behind():
     """A .part file must not be mistaken for a snapshot by the rotation glob."""
     _seed()
     out = _TMP / "partial"
-    retention.backup(dest=out / "sourcehub-a.db")
-    (out / "sourcehub-b.db.part").write_bytes(b"truncated")
+    retention.backup(dest=out / "shopping-hub-a.db")
+    (out / "shopping-hub-b.db.part").write_bytes(b"truncated")
 
     kept = sorted(p.name for p in out.glob(f"{retention.BACKUP_PREFIX}*{retention.BACKUP_SUFFIX}"))
-    assert kept == ["sourcehub-a.db"], f"the .part file was counted as a backup: {kept}"
+    assert kept == ["shopping-hub-a.db"], f"the .part file was counted as a backup: {kept}"
     print("  an interrupted backup is not counted as one")
 
 

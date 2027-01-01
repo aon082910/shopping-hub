@@ -22,9 +22,9 @@ BROWSER_HEADERS = {"Origin": "http://testserver"}
 
 def ensure_password() -> int:
     """Give the first account a password if it has none; return its id."""
-    from sourcehub.aon_signin import hash_password
-    from sourcehub.auth import ensure_first_account
-    from sourcehub.db.session import init_db, session_scope
+    from shoppinghub.aon_signin import hash_password
+    from shoppinghub.auth import ensure_first_account
+    from shoppinghub.db.session import init_db, session_scope
 
     init_db()
     with session_scope() as s:
@@ -36,7 +36,7 @@ def ensure_password() -> int:
 
 def sign_in(client: TestClient) -> TestClient:
     """Attach a fresh session cookie for the first account to client."""
-    from sourcehub.api.security import COOKIE, auth
+    from shoppinghub.api.security import COOKIE, auth
 
     client.cookies.set(COOKIE, auth.start_session(ensure_password()))
     return client

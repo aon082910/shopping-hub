@@ -19,11 +19,11 @@ from test_signin2_web import PASSWORD, WRONG_CODE, auth, enrol, fresh, logged_in
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from sourcehub import auth as auth_module  # noqa: E402
-from sourcehub.aon_signin import PendingFullError  # noqa: E402
-from sourcehub.api.main import app as real_app  # noqa: E402
-from sourcehub.auth import ensure_first_account  # noqa: E402
-from sourcehub.db.session import session_scope  # noqa: E402
+from shoppinghub import auth as auth_module  # noqa: E402
+from shoppinghub.aon_signin import PendingFullError  # noqa: E402
+from shoppinghub.api.main import app as real_app  # noqa: E402
+from shoppinghub.auth import ensure_first_account  # noqa: E402
+from shoppinghub.db.session import session_scope  # noqa: E402
 
 
 @pytest.fixture

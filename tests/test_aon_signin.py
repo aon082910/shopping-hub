@@ -1,6 +1,6 @@
 """Run the vendored aon_signin module's own tests, including every shared conformance case.
 
-The module (sourcehub/aon_signin/, from aon-signin v2.2.0) ships pytest tests that read
+The module (shoppinghub/aon_signin/, from aon-signin v2.2.0) ships pytest tests that read
 testdata/cases.json. CI runs each tests/test_*.py as a plain script, so this file hands the
 vendored package to pytest. It fails (never skips) when pytest or cases.json is missing.
 """
@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PKG = ROOT / "sourcehub" / "aon_signin"
+PKG = ROOT / "shoppinghub" / "aon_signin"
 
 
 def run() -> int:
@@ -23,7 +23,7 @@ def run() -> int:
     if not (PKG / "testdata" / "cases.json").is_file():
         print(f"FAIL  {PKG / 'testdata' / 'cases.json'} is missing")
         return 1
-    # rootdir=ROOT so the tests import as sourcehub.aon_signin.test_* (relative imports work).
+    # rootdir=ROOT so the tests import as shoppinghub.aon_signin.test_* (relative imports work).
     return int(pytest.main(["-q", "-p", "no:cacheprovider", "--rootdir", str(ROOT), str(PKG)]))
 
 

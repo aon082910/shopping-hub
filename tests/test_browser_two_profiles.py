@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from sourcehub.util.browser import BrowserSession, BrowserUnavailable  # noqa: E402
+from shoppinghub.util.browser import BrowserSession, BrowserUnavailable  # noqa: E402
 
 FAILS: list[str] = []
 
@@ -58,7 +58,7 @@ class Playwright:
 
 
 def session(name: str) -> BrowserSession:
-    return BrowserSession(headless=True, profile_dir=str(Path(tempfile.mkdtemp(prefix="sourcehub_bt_")) / name))
+    return BrowserSession(headless=True, profile_dir=str(Path(tempfile.mkdtemp(prefix="shoppinghub_bt_")) / name))
 
 
 def outcome(fn) -> str:

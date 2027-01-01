@@ -20,10 +20,10 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 # pytest imports this file a second time when it runs as a script: keep one folder.
-_TMP = Path(os.environ.get("SOURCEHUB_SIGNIN2_TMP") or tempfile.mkdtemp(prefix="sourcehub_signin2_"))
-os.environ["SOURCEHUB_SIGNIN2_TMP"] = str(_TMP)
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+_TMP = Path(os.environ.get("SHOPPINGHUB_SIGNIN2_TMP") or tempfile.mkdtemp(prefix="shoppinghub_signin2_"))
+os.environ["SHOPPINGHUB_SIGNIN2_TMP"] = str(_TMP)
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "none"
 os.environ["AUTH_USERNAME"] = "aon0829"
 os.environ["TRUSTED_PROXIES"] = ""
@@ -35,13 +35,13 @@ from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import create_engine, delete, select  # noqa: E402
 
 import oidc_fake  # noqa: E402
-from sourcehub.aon_signin import Limiter, hash_password, totp_code  # noqa: E402
-from sourcehub.api import security as sec  # noqa: E402
-from sourcehub.api.main import app  # noqa: E402
-from sourcehub.auth import _UserStore, ensure_first_account, key_file, reset_password  # noqa: E402
-from sourcehub.db.models import AuthSession, User  # noqa: E402
-from sourcehub.db.session import _ensure_columns, init_db, session_scope  # noqa: E402
-from sourcehub.aon_signin.sso import SSOSettings  # noqa: E402
+from shoppinghub.aon_signin import Limiter, hash_password, totp_code  # noqa: E402
+from shoppinghub.api import security as sec  # noqa: E402
+from shoppinghub.api.main import app  # noqa: E402
+from shoppinghub.auth import _UserStore, ensure_first_account, key_file, reset_password  # noqa: E402
+from shoppinghub.db.models import AuthSession, User  # noqa: E402
+from shoppinghub.db.session import _ensure_columns, init_db, session_scope  # noqa: E402
+from shoppinghub.aon_signin.sso import SSOSettings  # noqa: E402
 
 PASSWORD = "correct horse battery staple"
 WRONG_CODE = "12345a"
@@ -221,7 +221,7 @@ def test_too_many_waiting_second_steps_show_a_message(logged_in, monkeypatch):
     """2.1: begin_step can answer BUSY (no token). The page says so; it sets no step cookie and no session."""
     enrol(logged_in)
     sign_out(logged_in)
-    from sourcehub.aon_signin import PendingFullError
+    from shoppinghub.aon_signin import PendingFullError
     monkeypatch.setattr(auth.two.steps, "begin", lambda account: (_ for _ in ()).throw(PendingFullError()))
     r = login(logged_in)
     assert r.status_code == 503 and "Too many sign-ins are waiting" in r.text

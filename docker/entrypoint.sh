@@ -7,13 +7,13 @@
 #   3. drop privileges and exec the requested mode
 set -euo pipefail
 
-CONFIG_DIR="${SOURCEHUB_CONFIG_DIR:-/config}"
-MODE="${SOURCEHUB_MODE:-serve}"
-PORT="${SOURCEHUB_PORT:-8000}"
+# Settings were called SOURCEHUB_* before the app was renamed; those still work.
+# Order: new name, old name, image default. See shoppinghub/envnames.py.
+CONFIG_DIR="${SHOPPINGHUB_CONFIG_DIR:-${SOURCEHUB_CONFIG_DIR:-${SHOPPINGHUB_IMAGE_CONFIG_DIR:-/config}}}"
 PUID="${PUID:-99}"
 PGID="${PGID:-100}"
 
-log() { printf '[sourcehub] %s\n' "$*"; }
+log() { printf '[shopping-hub] %s\n' "$*"; }
 
 umask "${UMASK:-022}"
 
@@ -40,7 +40,7 @@ if [ ! -f "$CONFIG_DIR/.env" ]; then
 # EBAY_CLIENT_SECRET=
 # AUTH_USERNAME=aon0829
 # TRUSTED_PROXIES=
-# SOURCEHUB_PROXY=
+# SHOPPINGHUB_PROXY=
 EOF
     log "created $CONFIG_DIR/.env (optional; container variables override it)"
 fi
@@ -51,10 +51,10 @@ fi
 # the single most common cause of "permission denied" in a first-run Unraid app.
 if [ "$(id -u)" = "0" ]; then
     if ! getent group "$PGID" >/dev/null 2>&1; then
-        groupadd -g "$PGID" sourcehub
+        groupadd -g "$PGID" shopping-hub
     fi
     if ! getent passwd "$PUID" >/dev/null 2>&1; then
-        useradd -u "$PUID" -g "$PGID" -d /app -s /bin/bash sourcehub
+        useradd -u "$PUID" -g "$PGID" -d /app -s /bin/bash shopping-hub
     fi
     RUN_AS="$(getent passwd "$PUID" | cut -d: -f1)"
 
@@ -70,34 +70,39 @@ fi
 
 # --- 3. run -----------------------------------------------------------------
 cd /app
-python -m sourcehub.cli init-db
+# After seeding, so a setting in $CONFIG_DIR/.env counts too.
+SETTINGS="$(python -m shoppinghub.envnames)"
+eval "$SETTINGS"
+MODE="${MODE:-serve}"
+PORT="${PORT:-8000}"
+python -m shoppinghub.cli init-db
 
 case "$MODE" in
     serve)
         # Web UI plus the crawl scheduler in one process, which is what a single
-        # container wants. Set SOURCEHUB_MODE=web to run the UI alone.
+        # container wants. Set SHOPPINGHUB_MODE=web to run the UI alone.
         log "mode=serve (web UI + scheduler) on port ${PORT}"
-        exec python -m sourcehub.cli serve --host 0.0.0.0 --port "$PORT" --with-scheduler
+        exec python -m shoppinghub.cli serve --host 0.0.0.0 --port "$PORT" --with-scheduler
         ;;
     web)
         log "mode=web (UI only, no scheduled crawling) on port ${PORT}"
-        exec python -m sourcehub.cli serve --host 0.0.0.0 --port "$PORT"
+        exec python -m shoppinghub.cli serve --host 0.0.0.0 --port "$PORT"
         ;;
     schedule)
         log "mode=schedule (crawler only, no web UI)"
-        exec python -m sourcehub.cli schedule
+        exec python -m shoppinghub.cli schedule
         ;;
     crawl)
         log "mode=crawl (one sweep, then exit)"
-        exec python -m sourcehub.cli crawl ${SOURCEHUB_CRAWL_ARGS:-}
+        exec python -m shoppinghub.cli crawl ${CRAWL_ARGS:-}
         ;;
     shell)
         exec /bin/bash
         ;;
     *)
         # Anything else is treated as CLI arguments, so the same image can run
-        # one-off commands: `docker run ... sourcehub selftest --site dhgate`.
-        log "running: sourcehub.cli $MODE $*"
-        exec python -m sourcehub.cli $MODE "$@"
+        # one-off commands: `docker run ... shopping-hub selftest --site dhgate`.
+        log "running: shoppinghub.cli $MODE $*"
+        exec python -m shoppinghub.cli $MODE "$@"
         ;;
 esac

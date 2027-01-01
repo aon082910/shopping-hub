@@ -10,14 +10,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_ssrf_"))
-os.environ.setdefault("SOURCEHUB_DB_URL", f"sqlite:///{(_TMP / 't.db').as_posix()}")
-os.environ.setdefault("SOURCEHUB_MEDIA_DIR", str(_TMP / "media"))
-os.environ.pop("SOURCEHUB_ADMIN_TOKEN", None)
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_ssrf_"))
+os.environ.setdefault("SHOPPINGHUB_DB_URL", f"sqlite:///{(_TMP / 't.db').as_posix()}")
+os.environ.setdefault("SHOPPINGHUB_MEDIA_DIR", str(_TMP / "media"))
+os.environ.pop("SHOPPINGHUB_ADMIN_TOKEN", None)
 
-from sourcehub.api.main import app  # noqa: E402
+from shoppinghub.api.main import app  # noqa: E402
 from signin_helpers import browser, signed_in  # noqa: E402
-from sourcehub.util.ssrf import UnsafeURL, check_public_url  # noqa: E402
+from shoppinghub.util.ssrf import UnsafeURL, check_public_url  # noqa: E402
 
 FAILS: list[str] = []
 

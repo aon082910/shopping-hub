@@ -12,12 +12,12 @@ import sys
 
 from recipe_helpers import Failures
 
-from sourcehub.config import CrawlConfig
-from sourcehub.extract.recipe import load_recipe, parse_recipe, save_recipe
-from sourcehub.fixtures import bind_fixture, has_fixture, load_html, load_manifest
-from sourcehub.scrapers.generic import RecipeAdapter
-from sourcehub.scrapers.registry import get_adapter
-from sourcehub.scrapers.storefronts import GeekbuyingAdapter
+from shoppinghub.config import CrawlConfig
+from shoppinghub.extract.recipe import load_recipe, parse_recipe, save_recipe
+from shoppinghub.fixtures import bind_fixture, has_fixture, load_html, load_manifest
+from shoppinghub.scrapers.generic import RecipeAdapter
+from shoppinghub.scrapers.registry import get_adapter
+from shoppinghub.scrapers.storefronts import GeekbuyingAdapter
 
 SITE = "geekbuying"
 F = Failures()

@@ -19,11 +19,11 @@ sys.path.insert(0, str(_HERE))
 import pytest  # noqa: E402
 
 import oidc_fake  # noqa: E402
-from sourcehub.aon_signin import totp_code  # noqa: E402
-from sourcehub.aon_signin.one_account import DONE, STEP, SecondStepError, Security  # noqa: E402
-from sourcehub.aon_signin.seal import Sealer  # noqa: E402
-from sourcehub.aon_signin.sso import SSOSettings  # noqa: E402
-from sourcehub.auth import _UserStore, key_file  # noqa: E402
+from shoppinghub.aon_signin import totp_code  # noqa: E402
+from shoppinghub.aon_signin.one_account import DONE, STEP, SecondStepError, Security  # noqa: E402
+from shoppinghub.aon_signin.seal import Sealer  # noqa: E402
+from shoppinghub.aon_signin.sso import SSOSettings  # noqa: E402
+from shoppinghub.auth import _UserStore, key_file  # noqa: E402
 from test_signin2_core import CLIENT, MemStore, flow, sso_round  # noqa: E402
 from test_signin2_web import (COOKIE, PASSWORD, auth, browser, callback, code_step, fresh, login,  # noqa: E402,F401
                               sign_out, stored_security)

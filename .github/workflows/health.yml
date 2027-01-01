@@ -58,7 +58,7 @@ jobs:
             gh issue comment "$existing" --body "$(date -u +%Y-%m-%d): failing adapters are $FAILING. Run: $run_url"
           else
             gh issue create --title "Adapter health: adapters need a fix" --label adapter-health \
-              --body "$(printf 'The weekly health check reached these sites but their adapters returned nothing or crashed. Sites that block the runner or need a login are not counted.\n\nFailing: %s\n\nReproduce:\n\n    python -m sourcehub.cli selftest --site %s\n\nRun: %s\n' "$FAILING" "$FAILING" "$run_url")"
+              --body "$(printf 'The weekly health check reached these sites but their adapters returned nothing or crashed. Sites that block the runner or need a login are not counted.\n\nFailing: %s\n\nReproduce:\n\n    python -m shoppinghub.cli selftest --site %s\n\nRun: %s\n' "$FAILING" "$FAILING" "$run_url")"
           fi
 
       # Not `== 'broken'`: a check that crashed must not look like a healthy week.

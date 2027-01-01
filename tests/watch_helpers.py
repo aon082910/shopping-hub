@@ -13,16 +13,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_alerts_"))
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_alerts_"))
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "none"
 
 import httpx  # noqa: E402
 from sqlalchemy import select  # noqa: E402
 
-from sourcehub.db.models import CanonicalProduct, Offer, Site, Watch  # noqa: E402
-from sourcehub.db.session import session_scope  # noqa: E402
+from shoppinghub.db.models import CanonicalProduct, Offer, Site, Watch  # noqa: E402
+from shoppinghub.db.session import session_scope  # noqa: E402
 
 HOOK = "https://hook.example.test/x"
 FAILS: list[str] = []

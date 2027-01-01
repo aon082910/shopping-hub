@@ -18,22 +18,22 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_TMP = Path(tempfile.mkdtemp(prefix="sourcehub_locks_"))
-os.environ["SOURCEHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
-os.environ["SOURCEHUB_MEDIA_DIR"] = str(_TMP / "media")
+_TMP = Path(tempfile.mkdtemp(prefix="shoppinghub_locks_"))
+os.environ["SHOPPINGHUB_DB_URL"] = f"sqlite:///{(_TMP / 't.db').as_posix()}"
+os.environ["SHOPPINGHUB_MEDIA_DIR"] = str(_TMP / "media")
 os.environ["TRANSLATE_PROVIDER"] = "openai"
 
 from PIL import Image as PILImage  # noqa: E402
 from sqlalchemy import event, func, select, text  # noqa: E402
 from sqlalchemy.exc import OperationalError  # noqa: E402
 
-from sourcehub.config import load_crawl_config  # noqa: E402
-from sourcehub.db.models import CrawlRun, Image, Offer  # noqa: E402
-from sourcehub.db.session import get_engine, init_db, session_scope  # noqa: E402
-from sourcehub.pipeline import ingest, translate  # noqa: E402
-from sourcehub.pipeline.matching import MatchEngine  # noqa: E402
-from sourcehub.scrapers.base import RawOffer  # noqa: E402
-from sourcehub.util.http import Fetcher  # noqa: E402
+from shoppinghub.config import load_crawl_config  # noqa: E402
+from shoppinghub.db.models import CrawlRun, Image, Offer  # noqa: E402
+from shoppinghub.db.session import get_engine, init_db, session_scope  # noqa: E402
+from shoppinghub.pipeline import ingest, translate  # noqa: E402
+from shoppinghub.pipeline.matching import MatchEngine  # noqa: E402
+from shoppinghub.scrapers.base import RawOffer  # noqa: E402
+from shoppinghub.util.http import Fetcher  # noqa: E402
 
 FAILS: list[str] = []
 NET: dict[str, list[bool]] = {"picture": [], "translation": []}

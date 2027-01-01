@@ -22,10 +22,10 @@ import sys
 
 from recipe_helpers import Failures
 
-from sourcehub.extract.cascade import extract
-from sourcehub.extract.recipe import load_recipe
-from sourcehub.fixtures import has_fixture, load_html, load_manifest
-from sourcehub.scrapers.registry import ADAPTERS
+from shoppinghub.extract.cascade import extract
+from shoppinghub.extract.recipe import load_recipe
+from shoppinghub.fixtures import has_fixture, load_html, load_manifest
+from shoppinghub.scrapers.registry import ADAPTERS
 
 F = Failures()
 
@@ -169,7 +169,7 @@ def run_site(site: str) -> None:
     # A json_blob tier reads embedded JSON, not classes, so a class rename does
     # not touch it: the structural shake is the selector tiers' job. Only a recipe
     # that answered through selectors can be killed by a class rename.
-    from sourcehub.extract.cascade import Tier
+    from shoppinghub.extract.cascade import Tier
 
     selectors = [s for t in recipe.tiers if t.kind == "selectors" for s in t.containers]
     if real.tier != Tier.SELECTORS:

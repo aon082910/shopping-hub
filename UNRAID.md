@@ -6,6 +6,14 @@ and its data survives container recreation.
 
 ---
 
+## Renamed from SourceHub (2.3.0)
+
+An existing install needs no change. The old `SOURCEHUB_*` settings still work (the matching
+`SHOPPINGHUB_*` name wins if both are set), an existing `sourcehub.db` stays in use, old
+backups still count towards the backup limit, and `python -m sourcehub.cli` still runs.
+From 2.3.0 the `.env` file in `/config` is read as well: check it, because settings
+written there earlier were ignored and now apply.
+
 ## What you get
 
 One container running the web UI **and** the crawl scheduler. It stores everything --
@@ -18,7 +26,7 @@ under a single `/config` mount you point at appdata.
 | Memory | ~400 MB idle, ~1.2 GB while a browser-rendered site is crawling |
 | Appdata | ~16 MB after a small crawl; grows mostly with downloaded images |
 | Ports | one, default `8000` |
-| Volumes | one, `/config` -> `/mnt/user/appdata/sourcehub` |
+| Volumes | one, `/config` -> `/mnt/user/appdata/shopping-hub` |
 | Database | SQLite, inside `/config` -- no second container needed |
 
 The image is large because several enabled sites render their listings in JavaScript
@@ -97,7 +105,7 @@ Add these variables:
 | `TZ` | `America/New_York` | The crawl schedule is interpreted in this zone |
 | `PUID` | `99` | Unraid's `nobody` -- keeps appdata editable from the host |
 | `PGID` | `100` | Unraid's `users` |
-| `SOURCEHUB_MODE` | `serve` | Web UI and scheduler in one process |
+| `SHOPPINGHUB_MODE` | `serve` | Web UI and scheduler in one process |
 
 Optional single sign-on (off until the first three are set; see the README, "Sign in"):
 
@@ -134,7 +142,7 @@ as local, even though cloudflared connects from the server itself.
 **Forgot the password:**
 
 ```bash
-docker exec -u 99:100 shopping-hub python -m sourcehub.cli reset-password
+docker exec -u 99:100 shopping-hub python -m shoppinghub.cli reset-password
 ```
 
 It clears the password, removes the second step (authenticator, backup codes) and the
@@ -161,12 +169,12 @@ Put `--shm-size=1g` in Extra Parameters and it goes away.
 The container seeds `/config` on first start and says so:
 
 ```
-[sourcehub] seeded config.yaml into /config (edit it there; the image copy is ignored)
-[sourcehub] running as sourcehub (99:100), TZ=America/New_York
+[shopping-hub] seeded config.yaml into /config (edit it there; the image copy is ignored)
+[shopping-hub] running as shopping-hub (99:100), TZ=America/New_York
 Database ready. 16 sites seeded.
-[sourcehub] mode=serve (web UI + scheduler) on port 8000
-[sourcehub] scheduled full_crawl       0 3 * * *
-[sourcehub] scheduled refresh_prices   0 */6 * * *
+[shopping-hub] mode=serve (web UI + scheduler) on port 8000
+[shopping-hub] scheduled full_crawl       0 3 * * *
+[shopping-hub] scheduled refresh_prices   0 */6 * * *
 ```
 
 (The `useradd warning: uid 99 outside of the UID_MIN 1000` line above it is normal --
@@ -175,13 +183,13 @@ Unraid's `nobody` is genuinely below the usual range.)
 Your appdata now looks like this:
 
 ```
-/mnt/user/appdata/sourcehub/
+/mnt/user/appdata/shopping-hub/
 ├── config.yaml          which sites to crawl, keywords, schedule, matching weights
 ├── providers.yaml       API presets for Taobao / Tmall / 1688
 ├── duty.yaml            import duty rates (shipped disabled -- see below)
 ├── freight.yaml         shipping weight and volumetric rates
 ├── .env                 optional; container variables override anything here
-├── db/sourcehub.db      the catalog
+├── db/shopping-hub.db      the catalog
 ├── media/               downloaded product images
 ├── fixtures/            saved HTML snapshots used by the offline tests
 └── browser_profile/     saved logins for the domestic-China sites
@@ -192,13 +200,13 @@ Your appdata now looks like this:
 To see the UI populated without waiting for a crawl:
 
 ```bash
-docker exec -u 99:100 shopping-hub python -m sourcehub.cli demo-seed
+docker exec -u 99:100 shopping-hub python -m shoppinghub.cli demo-seed
 ```
 
 Then a real crawl:
 
 ```bash
-docker exec -u 99:100 shopping-hub python -m sourcehub.cli crawl --sites dhgate,banggood --keyword "usb c hub" --pages 2
+docker exec -u 99:100 shopping-hub python -m shoppinghub.cli crawl --sites dhgate,banggood --keyword "usb c hub" --pages 2
 ```
 
 That exact command was run inside the container during testing: 81 listings, zero
@@ -212,15 +220,15 @@ Everything works through `docker exec`. Use `-u 99:100` so anything it writes st
 owned correctly:
 
 ```bash
-docker exec -u 99:100 shopping-hub python -m sourcehub.cli health
+docker exec -u 99:100 shopping-hub python -m shoppinghub.cli health
 ```
 
 ```bash
-docker exec -u 99:100 shopping-hub python -m sourcehub.cli selftest --site dhgate
+docker exec -u 99:100 shopping-hub python -m shoppinghub.cli selftest --site dhgate
 ```
 
 ```bash
-docker exec -u 99:100 shopping-hub python -m sourcehub.cli stats
+docker exec -u 99:100 shopping-hub python -m shoppinghub.cli stats
 ```
 
 `health` is the one worth scheduling. It compares each site's recent yield against
@@ -229,7 +237,7 @@ its own history, so it distinguishes *broken* (worked last week, zero today) fro
 makes it a clean **User Scripts** cron job.
 
 ```bash
-docker exec -u 99:100 shopping-hub python -m sourcehub.cli rebuild-products --dry-run
+docker exec -u 99:100 shopping-hub python -m shoppinghub.cli rebuild-products --dry-run
 ```
 
 `rebuild-products` recomputes every product's prices, counts, specs and title from its
@@ -241,7 +249,7 @@ drop it to save. It commits in batches, so it is safe while the app is running.
 
 ## Scheduled crawling
 
-`SOURCEHUB_MODE=serve` runs the scheduler inside the web container. Seven jobs are
+`SHOPPINGHUB_MODE=serve` runs the scheduler inside the web container. Seven jobs are
 registered at boot; timings live in `config.yaml` under `schedule:` and are read in
 your `TZ`:
 
@@ -265,8 +273,8 @@ you are trying to buy from.
 
 To split the UI and the crawler into separate containers (handy if you want to
 restart the UI without interrupting a crawl), run a second container from the same
-image with `SOURCEHUB_MODE=schedule` and no port mapping, and set the first to
-`SOURCEHUB_MODE=web`. Point both at the same `/config`.
+image with `SHOPPINGHUB_MODE=schedule` and no port mapping, and set the first to
+`SHOPPINGHUB_MODE=web`. Point both at the same `/config`.
 
 ---
 
@@ -279,7 +287,7 @@ None of these are required to boot; the app skips whatever capability is missing
 | `TRANSLATE_PROVIDER` + `ANTHROPIC_API_KEY` | Chinese listings are not translated, so they cannot be title-matched and mostly stay on their own product pages. `claude`, `openai`, `deepl`, `google_free` or `none` |
 | `LLM_BASE_URL` / `LLM_MODEL` / `LLM_API_KEY` | Used when `TRANSLATE_PROVIDER=openai`: any OpenAI-compatible gateway, for example OmniRoute at `http://<host>:20128/v1` with model `apps-default`. `LLM_API_KEY` can stay blank if the gateway needs none |
 | `EBAY_CLIENT_ID` / `EBAY_CLIENT_SECRET` | eBay falls back to browser scraping -- works, just slower. Free keys at developer.ebay.com |
-| `SOURCEHUB_PROXY` | Crawls come from your home IP. Fine for light use; a residential proxy is strongly recommended for sustained crawling. One URL, or several comma-separated for round-robin |
+| `SHOPPINGHUB_PROXY` | Crawls come from your home IP. Fine for light use; a residential proxy is strongly recommended for sustained crawling. One URL, or several comma-separated for round-robin |
 | `CN_PROVIDER_KEY` | Taobao / Tmall / 1688 stay unavailable without a browser login. See below |
 | `OCTOPART_CLIENT_ID` / `SECRET` | Electronic-component part-number lookup is skipped |
 | `SPIDERHUB_URL` / `SPIDERHUB_APP_KEY` | No shops from Spider-Hub. The address is its data API, `http://<server IP>:8788`; the key comes from its Settings, **Keys for apps** |
@@ -299,12 +307,12 @@ login is genuinely awkward in a container because it wants a visible browser win
 a server anyway. Verify it before enabling the sites:
 
 ```bash
-docker exec shopping-hub python -m sourcehub.cli provider-probe --preset otapi --keyword "usb hub"
+docker exec shopping-hub python -m shoppinghub.cli provider-probe --preset otapi --keyword "usb hub"
 ```
 
 **Alternative:** do the browser login on a desktop with the project checked out
 normally, then copy the resulting `data/browser_profile/` into
-`/mnt/user/appdata/sourcehub/browser_profile/`. The cookies are portable. Expect to
+`/mnt/user/appdata/shopping-hub/browser_profile/`. The cookies are portable. Expect to
 redo it every few weeks.
 
 Until you have done one or the other, leave those three `enabled: false` in
@@ -314,7 +322,7 @@ Until you have done one or the other, leave those three `enabled: false` in
 
 ## Backup and keeping appdata from growing
 
-Back up `/mnt/user/appdata/sourcehub` -- that is the entire application state. The CA
+Back up `/mnt/user/appdata/shopping-hub` -- that is the entire application state. The CA
 Appdata Backup plugin covers it with no special configuration. `media/` is the bulk of
 it and is regenerable by re-crawling, so exclude it if you want a small backup.
 
@@ -342,7 +350,7 @@ Change any of it under `retention:` in `/config/config.yaml`:
 Run it by hand any time:
 
 ```bash
-docker exec shopping-hub python -m sourcehub.cli retention
+docker exec shopping-hub python -m shoppinghub.cli retention
 ```
 
 ---
@@ -352,7 +360,7 @@ docker exec shopping-hub python -m sourcehub.cli retention
 Take a database snapshot first (safe while the app runs):
 
 ```bash
-docker exec -u 99:100 shopping-hub python -m sourcehub.cli backup
+docker exec -u 99:100 shopping-hub python -m shoppinghub.cli backup
 ```
 
 ```bash
@@ -404,7 +412,7 @@ without notice; that is why both commands exist.
 intercepting TLS -- antivirus HTTPS scanning is the usual culprit:
 
 ```bash
-docker exec shopping-hub python -m sourcehub.cli trust-setup
+docker exec shopping-hub python -m shoppinghub.cli trust-setup
 ```
 
 It probes a live certificate and reports which authority actually signed it.

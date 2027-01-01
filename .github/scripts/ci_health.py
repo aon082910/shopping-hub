@@ -62,13 +62,13 @@ def triage(output: str) -> tuple[str, list[str], str]:
             lines.append(f"- **{title}** ({len(sites)})")
             lines += [f"  - {k}: {d}" for k, d in sites]
     if broken:
-        lines += ["", "Reproduce with: `python -m sourcehub.cli selftest --site "
+        lines += ["", "Reproduce with: `python -m shoppinghub.cli selftest --site "
                   + ",".join(broken) + "`"]
     return ("broken" if broken else "healthy"), broken, "\n".join(lines)
 
 
 def main(argv: list[str]) -> int:
-    cmd = [sys.executable, "-m", "sourcehub.cli", "selftest"]
+    cmd = [sys.executable, "-m", "shoppinghub.cli", "selftest"]
     if len(argv) > 1 and argv[1]:
         cmd += ["--site", argv[1]]
     env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
