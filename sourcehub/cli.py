@@ -1058,6 +1058,8 @@ def cmd_match_explain(args) -> int:
 
         if exp.blocked_by_rejection:
             print("blocked: a human already rejected this pairing (see match_rejections)")
+        if exp.other_number:
+            print("blocked: the product has a listing of the same shop with another shop number")
         print(f"would ever be compared by the live matcher: "
               f"{'yes' if exp.was_candidate else 'no -- candidate search never finds this pair'}")
         print()
@@ -1111,7 +1113,7 @@ def cmd_match_explain(args) -> int:
             "weighted": "would AUTO-MERGE",
             "review": "would go to the REVIEW QUEUE",
             "below_threshold": "would NOT merge",
-            "blocked": "blocked by a prior human rejection",
+            "blocked": "blocked by " + ("another shop number" if exp.other_number else "a prior human rejection"),
         }.get(exp.method, exp.method)
         print(f"verdict: {verdict}")
     return 0
@@ -1672,7 +1674,7 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("--dry-run", action="store_true", help="only count the listings")
     rp.set_defaults(func=cmd_recheck_prices)
 
-    sm = sub.add_parser("split-models", help="separate close models, and listings joined by a part number such as \"Does not apply\"")
+    sm = sub.add_parser("split-models", help="separate close models, listings joined by a part number such as \"Does not apply\", and products of a Spider-Hub shop with different numbers")
     sm.add_argument("--dry-run", action="store_true",
                     help="report what would change without saving")
     sm.set_defaults(func=cmd_split_models)
