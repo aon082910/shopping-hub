@@ -120,6 +120,8 @@
     <li>Alerts go to the address you give: Slack, Discord (add <code>/slack</code> to the
       webhook address), Mattermost, Home Assistant, Gotify, ntfy, or anything that accepts a
       JSON post. A watch with no address only writes to the server log.</li>
+    <li>An alert that could not be delivered is sent again at the next check, until the address
+      accepts it.</li>
   </ul>
 </section>
 {% endblock %}

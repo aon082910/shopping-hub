@@ -634,6 +634,8 @@ class Watch(Base, TimestampMixin):
     # not every site the product already had when the watch was created.
     known_site_ids: Mapped[list] = mapped_column(JSON, default=list)
     notify_url: Mapped[Optional[str]] = mapped_column(String(1024))
+    # Alerts the webhook has not accepted yet: {reason: {"since": time, "body": message}}.
+    pending_alerts: Mapped[Optional[dict]] = mapped_column(JSON)
 
     # Price when the watch was created, so "cheapest ever seen" is meaningful.
     baseline_usd: Mapped[Optional[float]] = mapped_column(Float)
