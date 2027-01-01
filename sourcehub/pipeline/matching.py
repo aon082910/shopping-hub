@@ -38,7 +38,7 @@ from dataclasses import dataclass, field
 from typing import Optional, Sequence
 
 from rapidfuzz import fuzz
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from ..config import CrawlConfig, load_crawl_config
@@ -50,6 +50,7 @@ from ..db.models import (
     Offer,
     OfferSpec,
     Site,
+    Watch,
 )
 from ..util.text import (
     codes_conflict,
@@ -767,6 +768,44 @@ def detach_offer(session: Session, offer: Offer) -> Optional[CanonicalProduct]:
     rebuild_product(session, engine_product)
     index_product(session, engine_product)
     return engine_product
+
+
+def absorb_product(session: Session, old: CanonicalProduct, into: CanonicalProduct) -> None:
+    """Delete a product whose listings have just joined another one. Everything else of it moves along.
+
+    A plain delete fails while a watch or a review question points to the product. Without those it
+    takes the pictures and the listings that left their shop with it. Rebuild ``into`` afterwards.
+    """
+    from ..db.search import drop_product
+
+    session.flush()
+    for table in (Offer, Image, MatchReview):
+        session.execute(update(table).where(table.canonical_id == old.id).values(canonical_id=into.id))
+
+    labels = set(session.scalars(select(Watch.label).where(Watch.canonical_id == into.id)))
+    for watch in session.scalars(select(Watch).where(Watch.canonical_id == old.id)).all():
+        label, n = watch.label, 2
+        while label in labels:  # A product has each label once.
+            label, n = f"{watch.label[:110]} ({n})".strip(), n + 1
+        labels.add(label)
+        watch.canonical_id, watch.label = into.id, label
+
+    # Is this listing that product? It is there now. And nobody has to answer the same question twice.
+    asked = set()
+    for review, home in session.execute(
+        select(MatchReview, Offer.canonical_id).join(Offer, Offer.id == MatchReview.offer_id)
+        .where(MatchReview.canonical_id == into.id, MatchReview.status == "pending").order_by(MatchReview.id)
+    ).all():
+        if home == into.id or review.offer_id in asked:
+            session.delete(review)
+        asked.add(review.offer_id)
+
+    session.flush()
+    session.expire(old)
+    session.expire(into)
+    drop_product(session, old.id)
+    session.delete(old)
+    session.flush()
 
 
 def split_placeholder_matches(session: Session, config: CrawlConfig | None = None) -> dict[str, int]:

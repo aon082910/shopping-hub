@@ -69,7 +69,7 @@ from ..db.models import (
     Supplier,
     Watch,
 )
-from ..db.search import drop_product, index_product, search_product_ids, suggest
+from ..db.search import index_product, search_product_ids, suggest
 from .security import (
     COOKIE,
     auth,
@@ -82,6 +82,7 @@ from .security import (
 )
 from ..db.session import get_session, init_db
 from ..pipeline.matching import (
+    absorb_product,
     clear_rejections,
     detach_offer,
     rebuild_product,
@@ -1520,14 +1521,9 @@ def merge_products(
         o.match_method = "human_merge"
         o.match_score = 1.0
         moved += 1
-    session.flush()
-
+    absorb_product(session, source, target)
     rebuild_product(session, target)
-    rebuild_product(session, source)
     index_product(session, target)
-    if source.offer_count == 0:
-        drop_product(session, source.id)
-        session.delete(source)
     session.commit()
     log.info("merged %s offers from %s into %s", moved, source_slug, target_slug)
     return RedirectResponse(f"/product/{target_slug}", status_code=303)

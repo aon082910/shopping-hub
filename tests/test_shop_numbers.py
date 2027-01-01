@@ -154,9 +154,6 @@ def test_repair() -> None:
     check("only the question about two numbers is withdrawn", questions(),
           sorted([(before["53"], "pending"), (before["51"], "rejected")]))
     check("a second run changes nothing", groups(), g)
-    with session_scope() as s:  # Rematch cannot delete a product that a question points to. That is another matter.
-        for row in s.scalars(select(MatchReview)):
-            s.delete(row)
     with contextlib.redirect_stdout(io.StringIO()):
         cli.main(["rematch"])
     g = groups()
