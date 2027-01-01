@@ -39,6 +39,9 @@ class Trigger:
     # Populated only for an on_new_site trigger: the site(s) that were not
     # selling this product as of the watch's last check.
     new_sites: list[str] = field(default_factory=list)
+    # "new_site", "restock" or "target". Empty for a test notification, which has no
+    # reason of its own and is worded by what the watch is set to.
+    reason: str = ""
 
     @property
     def drop(self) -> Optional[float]:
@@ -91,6 +94,10 @@ def check_watches(session: Session, notify: bool = True) -> list[Trigger]:
         # price happens to sit below the target.
         was_below = previous is not None and target is not None and previous <= target
 
+        # Every reason is looked at every time: the price counts as seen below, so a
+        # target that is not looked at now would never be reported.
+        fired: list[Trigger] = []
+
         # --- new-site watch -------------------------------------------------
         # The cross-marketplace thesis this app exists for, as an alert: fire
         # when a site that was NOT already selling this product starts to.
@@ -115,15 +122,8 @@ def check_watches(session: Session, notify: bool = True) -> list[Trigger]:
                         select(Site).where(Site.id.in_(new_ids))
                     ).all()
                 ]
-                watch.known_site_ids = sorted(current_site_ids)
-                watch.last_triggered_at = now
-                watch.trigger_count += 1
-                trigger = Trigger(watch, product, price, previous, site, new_sites=new_site_names)
-                triggers.append(trigger)
-                if notify:
-                    deliver(trigger)
-                watch.last_price_usd = price
-                continue
+                fired.append(Trigger(watch, product, price, previous, site,
+                                     new_sites=new_site_names, reason="new_site"))
             watch.known_site_ids = sorted(current_site_ids)
 
         # --- restock watch -------------------------------------------------
@@ -139,22 +139,19 @@ def check_watches(session: Session, notify: bool = True) -> list[Trigger]:
             came_back = in_stock and watch.last_in_stock is False
             watch.last_in_stock = in_stock
             if came_back:
-                watch.last_triggered_at = now
-                watch.trigger_count += 1
-                trigger = Trigger(watch, product, price, previous, site)
-                triggers.append(trigger)
-                if notify:
-                    deliver(trigger)
-                watch.last_price_usd = price
-                continue
+                fired.append(Trigger(watch, product, price, previous, site, reason="restock"))
+
+        # --- price target ----------------------------------------------------
+        if below and not was_below:
+            fired.append(Trigger(watch, product, price, previous, site, reason="target"))
 
         watch.last_price_usd = price
-        if below and not was_below:
+        if fired:
             watch.last_triggered_at = now
-            watch.trigger_count += 1
-            trigger = Trigger(watch, product, price, previous, site)
-            triggers.append(trigger)
-            if notify:
+            watch.trigger_count += len(fired)
+            triggers.extend(fired)
+        if notify:
+            for trigger in fired:
                 deliver(trigger)
 
     return triggers
@@ -171,7 +168,7 @@ def _trigger_text(trigger: Trigger) -> str:
             f"{title} is now available on {', '.join(trigger.new_sites)} as well "
             f"-- best price ${trigger.price:.2f} on {trigger.site}"
         )
-    if trigger.watch.on_restock:
+    if trigger.reason == "restock" or (not trigger.reason and trigger.watch.on_restock):
         return f"{title} is back in stock, ${trigger.price:.2f} on {trigger.site}"
     target = trigger.watch.target_usd
     target_note = f" (target ${target:.2f})" if target is not None else ""
