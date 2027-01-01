@@ -362,6 +362,10 @@ class RecipeAdapter(SiteAdapter):
 
     # ---------------------------------------------------------------- detail
 
+    @property
+    def can_refresh(self) -> bool:
+        return self._recipe("detail") is not None
+
     def fetch_detail(self, offer: RawOffer) -> RawOffer:
         recipe = self._recipe("detail")
         if recipe is None:

@@ -46,7 +46,7 @@ from __future__ import annotations
 import logging
 import re
 from typing import Any, Iterator, Optional
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlsplit
 
 from selectolax.parser import HTMLParser
 
@@ -80,6 +80,7 @@ class _AlibabaCNBase(SiteAdapter):
     search_template = ""
     item_url_template = ""
     result_selector = ""
+    browser_shows_price = False  # whether parse_detail() finds one
     # These sites expect China-region traffic; SiteAdapter's base default
     # (en-US/America) is for everything else.
     login_locale = "zh-CN"
@@ -90,6 +91,19 @@ class _AlibabaCNBase(SiteAdapter):
         self._browser: Optional[BrowserSession] = None
         self._provider: Any = _UNSET
         self._drivers: Optional[tuple[str, str]] = None
+
+    @property
+    def can_refresh(self) -> bool:
+        """Only with the shop's own item numbers, or in a browser where the page is read for a price.
+
+        USFans gives a Taobao or Tmall item a new id in every search, and an old one finds
+        nothing. Such a preset links to the agent's product page and not to the shop's.
+        """
+        if self.detail_driver != "provider":
+            return self.browser_shows_price
+        shop = self.base_url.split("www.")[-1]
+        host = urlsplit(self.provider.site_cfg.get("item_url_template") or self.base_url).hostname or ""
+        return host == shop or host.endswith("." + shop)
 
     # ------------------------------------------------------------- driver mux
 
@@ -381,6 +395,7 @@ class Alibaba1688Adapter(_AlibabaCNBase):
     key = "1688"
     name = "1688"
     base_url = "https://www.1688.com"
+    browser_shows_price = True
     login_url = "https://login.1688.com/member/signin.htm"
     search_template = "https://s.1688.com/selloffer/offer_search.htm?keywords={kw}&beginPage={page}"
     item_url_template = "https://detail.1688.com/offer/{id}.html"
