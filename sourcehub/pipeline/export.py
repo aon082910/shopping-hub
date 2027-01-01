@@ -43,6 +43,25 @@ OFFER_COLUMNS = [
 ]
 
 
+# What makes a spreadsheet read a cell as a formula. The wide forms count in Excel with a
+# Chinese or Japanese system language.
+_FORMULA_START = tuple("=+-@\t\r\n\uff1d\uff0b\uff0d\uff20")
+
+
+class _TextWriter(csv.DictWriter):
+    """Writes text that could run as a formula with an apostrophe in front.
+
+    Titles, brands and seller names come from the shops, and a title that starts with
+    "=" would run on the computer of the person who opens the file.
+    """
+
+    def writerow(self, row):
+        return super().writerow({
+            k: "'" + v if isinstance(v, str) and v.startswith(_FORMULA_START) else v
+            for k, v in row.items()
+        })
+
+
 def _site_map(session: Session) -> dict[int, Site]:
     return {s.id: s for s in session.scalars(select(Site)).all()}
 
@@ -51,7 +70,7 @@ def export_products_csv(session: Session, products: Sequence[CanonicalProduct]) 
     """One row per product -- the comparison summary."""
     sites = _site_map(session)
     buf = io.StringIO()
-    w = csv.DictWriter(buf, fieldnames=PRODUCT_COLUMNS, lineterminator="\n")
+    w = _TextWriter(buf, fieldnames=PRODUCT_COLUMNS, lineterminator="\n")
     w.writeheader()
     for p in products:
         spread = None
@@ -89,7 +108,7 @@ def export_offers_csv(session: Session, product: CanonicalProduct) -> str:
     ).all()
 
     buf = io.StringIO()
-    w = csv.DictWriter(buf, fieldnames=OFFER_COLUMNS, lineterminator="\n")
+    w = _TextWriter(buf, fieldnames=OFFER_COLUMNS, lineterminator="\n")
     w.writeheader()
     for o in offers:
         site = sites.get(o.site_id)
@@ -272,7 +291,7 @@ BOM_COLUMNS = [
 
 def export_bom_csv(result: BomResult) -> str:
     buf = io.StringIO()
-    w = csv.DictWriter(buf, fieldnames=BOM_COLUMNS, lineterminator="\n")
+    w = _TextWriter(buf, fieldnames=BOM_COLUMNS, lineterminator="\n")
     w.writeheader()
     for line in result.lines:
         w.writerow({

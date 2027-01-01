@@ -11,6 +11,9 @@ Two deliberate choices:
 * **Re-arming.** A watch that stays triggered would notify on every single crawl
   for as long as the price stayed low. It only fires again after the price has
   risen back above the target, so you get one alert per genuine drop.
+
+An alert for a webhook is saved with the watch before it is sent, and stays there until
+the webhook accepts it: every check tries again. One alert per reason waits, the newest.
 """
 
 from __future__ import annotations
@@ -18,15 +21,20 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
-from dataclasses import dataclass, field
+import threading
+from dataclasses import dataclass, field, replace
 from typing import Optional
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from ..db.models import CanonicalProduct, Offer, Site, Watch
 
 log = logging.getLogger(__name__)
+
+# One check at a time: a crawl, a price refresh and a feed import can end together, and
+# two checks would both send the same alert.
+_checking = threading.Lock()
 
 
 @dataclass
@@ -39,6 +47,9 @@ class Trigger:
     # Populated only for an on_new_site trigger: the site(s) that were not
     # selling this product as of the watch's last check.
     new_sites: list[str] = field(default_factory=list)
+    # "new_site", "restock" or "target". Empty for a test notification, which has no
+    # reason of its own and is worded by what the watch is set to.
+    reason: str = ""
 
     @property
     def drop(self) -> Optional[float]:
@@ -68,9 +79,26 @@ def current_price(session: Session, watch: Watch) -> tuple[Optional[float], str]
 
 
 def check_watches(session: Session, notify: bool = True) -> list[Trigger]:
-    """Evaluate every enabled watch. Returns the ones that fired."""
+    """Evaluate every enabled watch. Returns the ones that fired.
+
+    Commits ``session`` before it calls a webhook, so no write lock is held meanwhile.
+    With ``notify`` off nothing is sent, and what fires is not kept for later either.
+    """
+    with _checking:
+        now = dt.datetime.now(dt.timezone.utc)
+        triggers = _evaluate(session, now, notify)
+        if notify:
+            session.commit()
+            for trigger in triggers:
+                if not trigger.watch.notify_url:
+                    deliver(trigger)
+            _send_pending(session, now)
+    return triggers
+
+
+def _evaluate(session: Session, now: dt.datetime, keep: bool) -> list[Trigger]:
+    """The watches that fire now. ``keep`` saves their alerts for the webhook."""
     triggers: list[Trigger] = []
-    now = dt.datetime.now(dt.timezone.utc)
 
     for watch in session.scalars(select(Watch).where(Watch.enabled.is_(True))).all():
         price, site = current_price(session, watch)
@@ -90,6 +118,10 @@ def check_watches(session: Session, notify: bool = True) -> list[Trigger]:
         # Re-arm rule: only fire on a fresh crossing, not on every crawl while the
         # price happens to sit below the target.
         was_below = previous is not None and target is not None and previous <= target
+
+        # Every reason is looked at every time: the price counts as seen below, so a
+        # target that is not looked at now would never be reported.
+        fired: list[Trigger] = []
 
         # --- new-site watch -------------------------------------------------
         # The cross-marketplace thesis this app exists for, as an alert: fire
@@ -115,15 +147,8 @@ def check_watches(session: Session, notify: bool = True) -> list[Trigger]:
                         select(Site).where(Site.id.in_(new_ids))
                     ).all()
                 ]
-                watch.known_site_ids = sorted(current_site_ids)
-                watch.last_triggered_at = now
-                watch.trigger_count += 1
-                trigger = Trigger(watch, product, price, previous, site, new_sites=new_site_names)
-                triggers.append(trigger)
-                if notify:
-                    deliver(trigger)
-                watch.last_price_usd = price
-                continue
+                fired.append(Trigger(watch, product, price, previous, site,
+                                     new_sites=new_site_names, reason="new_site"))
             watch.known_site_ids = sorted(current_site_ids)
 
         # --- restock watch -------------------------------------------------
@@ -139,25 +164,60 @@ def check_watches(session: Session, notify: bool = True) -> list[Trigger]:
             came_back = in_stock and watch.last_in_stock is False
             watch.last_in_stock = in_stock
             if came_back:
-                watch.last_triggered_at = now
-                watch.trigger_count += 1
-                trigger = Trigger(watch, product, price, previous, site)
-                triggers.append(trigger)
-                if notify:
-                    deliver(trigger)
-                watch.last_price_usd = price
-                continue
+                fired.append(Trigger(watch, product, price, previous, site, reason="restock"))
+
+        # --- price target ----------------------------------------------------
+        if below and not was_below:
+            fired.append(Trigger(watch, product, price, previous, site, reason="target"))
 
         watch.last_price_usd = price
-        if below and not was_below:
+        if fired:
             watch.last_triggered_at = now
-            watch.trigger_count += 1
-            trigger = Trigger(watch, product, price, previous, site)
-            triggers.append(trigger)
-            if notify:
-                deliver(trigger)
+            watch.trigger_count += len(fired)
+            triggers.extend(fired)
+        if keep and fired and watch.notify_url:
+            waiting = dict(watch.pending_alerts or {})
+            for trigger in fired:
+                _keep(waiting, trigger, now)
+            watch.pending_alerts = waiting
 
     return triggers
+
+
+def _keep(waiting: dict, trigger: Trigger, now: dt.datetime) -> None:
+    """Add a trigger to the alerts that wait, in place of an older one for that reason."""
+    older = waiting.get(trigger.reason)
+    if older and trigger.new_sites:
+        # The sites of the older message are not news to the next check any more.
+        names = older["body"]["new_sites"]
+        trigger = replace(
+            trigger, new_sites=names + [n for n in trigger.new_sites if n not in names]
+        )
+    waiting[trigger.reason] = {"since": now.isoformat(), "body": _body(trigger)}
+
+
+def _send_pending(session: Session, now: dt.datetime) -> None:
+    """Send the alerts that wait, those of earlier checks too, and drop what arrived."""
+    rows = session.execute(
+        select(Watch.id, Watch.notify_url, Watch.pending_alerts)
+        .where(Watch.enabled.is_(True), Watch.notify_url.is_not(None))
+    ).all()
+    session.commit()
+    for watch_id, url, waiting in rows:
+        left = dict(waiting or {})
+        for reason, alert in (waiting or {}).items():
+            body = alert["body"]
+            if alert["since"] != now.isoformat():
+                since = f"{dt.datetime.fromisoformat(alert['since']):%Y-%m-%d %H:%M} UTC"
+                body = {**body, "text": f"{body['text']} (delayed, this was at {since})"}
+            if not _post(url, body):
+                continue
+            del left[reason]
+            # Not through the object: the watch can be deleted while the webhook answers.
+            session.execute(
+                update(Watch).where(Watch.id == watch_id).values(pending_alerts=dict(left))
+            )
+            session.commit()
 
 
 def _trigger_text(trigger: Trigger) -> str:
@@ -171,7 +231,7 @@ def _trigger_text(trigger: Trigger) -> str:
             f"{title} is now available on {', '.join(trigger.new_sites)} as well "
             f"-- best price ${trigger.price:.2f} on {trigger.site}"
         )
-    if trigger.watch.on_restock:
+    if trigger.reason == "restock" or (not trigger.reason and trigger.watch.on_restock):
         return f"{title} is back in stock, ${trigger.price:.2f} on {trigger.site}"
     target = trigger.watch.target_usd
     target_note = f" (target ${target:.2f})" if target is not None else ""
@@ -185,8 +245,11 @@ def deliver(trigger: Trigger) -> bool:
         log.info("watch hit: %s at $%.2f on %s (no webhook configured)",
                  trigger.product.title_en[:60], trigger.price, trigger.site)
         return False
+    return _post(url, _body(trigger))
 
-    body = {
+
+def _body(trigger: Trigger) -> dict:
+    return {
         "text": _trigger_text(trigger),
         "product": trigger.product.title_en,
         "slug": trigger.product.slug,
@@ -196,6 +259,9 @@ def deliver(trigger: Trigger) -> bool:
         "target_usd": trigger.watch.target_usd,
         "new_sites": trigger.new_sites,
     }
+
+
+def _post(url: str, body: dict) -> bool:
     try:
         import httpx
 
