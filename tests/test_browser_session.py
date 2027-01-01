@@ -88,6 +88,7 @@ def main() -> None:
         print("default (scraping): media is blocked")
         sess = BrowserSession(profile_dir="/tmp/does-not-matter")
         sess.start()
+        sess.close()  # Sessions in one thread share Playwright.
         check("route() was registered", len(fake_factory.instance.chromium.context.routes), 1)
 
         print("\ninteractive login: media is NOT blocked")
@@ -96,6 +97,7 @@ def main() -> None:
         sess2 = BrowserSession(headless=False, profile_dir="/tmp/does-not-matter",
                                slow_mo=50, block_media=False)
         sess2.start()
+        sess2.close()  # Sessions in one thread share Playwright.
         check("no route() registered when block_media=False",
               len(fake_factory2.instance.chromium.context.routes), 0)
 
@@ -115,6 +117,7 @@ def main() -> None:
         sync_api_module.sync_playwright = lambda: fake_factory3
         sess3 = BrowserSession(profile_dir="/tmp/does-not-matter")
         sess3.start()
+        sess3.close()  # Sessions in one thread share Playwright.
         launch_kwargs = fake_factory3.instance.chromium.launch_calls[0]
         check("default locale", launch_kwargs["locale"], "zh-CN")
         check("default timezone", launch_kwargs["timezone_id"], "Asia/Shanghai")
@@ -127,6 +130,7 @@ def main() -> None:
         sess4 = BrowserSession(profile_dir="/tmp/does-not-matter",
                                locale="en-US", timezone_id="America/New_York")
         sess4.start()
+        sess4.close()  # Sessions in one thread share Playwright.
         launch_kwargs4 = fake_factory4.instance.chromium.launch_calls[0]
         check("overridden locale", launch_kwargs4["locale"], "en-US")
         check("overridden timezone", launch_kwargs4["timezone_id"], "America/New_York")

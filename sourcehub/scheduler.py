@@ -106,7 +106,8 @@ def job_rematch() -> None:
     from .cli import cmd_rematch, cmd_split_models, cmd_split_placeholders
 
     class _Args:
-        limit = 5000
+        # More than comes in during a week, or the older listings never get their turn.
+        limit = 15000
         dry_run = False
 
     log.info("scheduled: rematch starting")
