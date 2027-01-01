@@ -91,8 +91,17 @@ class Fake(SiteAdapter):
     """A site whose product pages do what `pages` says."""
 
     pages: dict = {}
+    search_only: set = set()
+
+    @property
+    def can_refresh(self):
+        return self.key not in self.search_only
+
+    broken = ""
 
     def __init__(self, key, cfg):
+        if key == self.broken:
+            raise RuntimeError("bad settings")
         self.key = key
         super().__init__(cfg)
 
@@ -206,6 +215,67 @@ def main() -> int:
         refresh({"dhgate": page})
         check(label, len(ASKED), want)
 
+    print("\nplaces a site does not use go to the others")
+    reset()
+    for n in range(20):
+        add("dhgate", f"d{n:02}", 1000 - n)
+        add("banggood", f"b{n:02}", 100 - n)
+    stats = refresh({"dhgate": blocked, "banggood": priced}, limit=20)
+    check("a blocked site's places are used", (stats.updated, stats.errors), (15, 5))
+    check("each offer is asked once", len(ASKED), len(set(ASKED)))
+    check("and never more than the limit", len(ASKED), 20)
+    reset()
+    for n in range(20):
+        add("dhgate", f"d{n:02}", 1000 - n)
+        add("banggood", f"b{n:02}", 100 - n)
+    stats = refresh({"dhgate": lambda raw: raw, "banggood": priced}, limit=30)
+    check("a site whose pages show no price at all is left after ten", (stats.updated, stats.errors), (20, 10))
+    reset()
+    for n in range(15):
+        add("dhgate", f"d{n:02}", 1000 - n)
+    refresh({"dhgate": lambda raw: priced(raw) if raw.site_product_id == "d00" else raw})
+    check("but not when one page did", len(ASKED), 15)
+
+    print("\na site whose prices only a search shows")
+    reset()
+    add("bestbuy", "b", 1000)
+    add("dhgate", "d", 100)
+    Fake.search_only = {"bestbuy"}
+    stats = refresh({"bestbuy": lambda raw: raw, "dhgate": priced}, limit=1)
+    Fake.search_only = set()
+    check("takes no place and is no error", (ASKED, stats.errors), ([("dhgate", "d")], 0))
+    check("the log names it", any("bestbuy" in m and "search" in m for _, m in LOG.lines))
+
+    reset()
+    add("bestbuy", "b", 1000)
+    add("dhgate", "d", 100)
+    Fake.broken = "bestbuy"
+    stats = refresh({"bestbuy": priced, "dhgate": priced})
+    Fake.broken = ""
+    check("a site that does not start does not stop the others", stats.updated, 1)
+
+    class NoPages(SiteAdapter):
+        key = "x"
+
+        def search(self, keyword, max_pages=None):
+            return iter(())
+
+    empty = CrawlConfig({"sites": {}})
+    check("a site without product pages", NoPages(empty).can_refresh, False)
+    check("sites without a recipe for the product page",
+          [get_adapter(k, empty).can_refresh for k in ("bestbuy", "lcsc", "octopart", "buckydrop", "dhgate", "banggood")],
+          [False] * 4 + [True] * 2)
+    check("aliexpress asks its API", get_adapter("aliexpress", empty).can_refresh)
+    os.environ["CN_PROVIDER_PRESET"] = "usfans"
+    get_settings.cache_clear()
+    by_agent = CrawlConfig({"sites": {k: {"driver": "provider"} for k in ("1688", "taobao", "tmall")}})
+    check("an agent that renames items on every search",
+          [get_adapter(k, by_agent).can_refresh for k in ("1688", "taobao", "tmall")], [True, False, False])
+    del os.environ["CN_PROVIDER_PRESET"]
+    get_settings.cache_clear()
+    check("in a browser only 1688 pages are read for a price",
+          [get_adapter(k, empty).can_refresh for k in ("1688", "taobao", "tmall")], [True, False, False])
+
     print("\na disabled site is not asked")
     reset()
     add("alibaba", "x", 1000)
@@ -247,7 +317,7 @@ def main() -> int:
     check("the stored one is used, not USD", (seen, offer("dhgate", "d").currency), (["EUR"], "EUR"))
 
     print("\nthe real adapters say why a page failed")
-    for key in ("dhgate", "ebay", "geekbuying", "madeinchina", "banggood", "chinavasion", "taobao"):
+    for key in ("dhgate", "ebay", "geekbuying", "madeinchina", "banggood", "chinavasion", "1688"):
         reset()
         for n in range(7):
             add(key, f"r{n}", 100 - n)
@@ -256,7 +326,7 @@ def main() -> int:
         def wall(url, **kw):
             asked.append(url)
             raise BlockedError("anti-bot challenge served", None, url)
-        cfg = CrawlConfig({"sites": {key: {"detail_driver": "browser"} if key == "taobao" else {}}})
+        cfg = CrawlConfig({"sites": {key: {"detail_driver": "browser"} if key == "1688" else {}}})
         real = ingest.get_adapter, ingest.load_crawl_config
 
         def walled(k, c=None):

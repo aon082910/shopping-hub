@@ -319,6 +319,7 @@ def run() -> int:
     adapters = []
 
     class Adapter:
+        can_refresh = True
         refresh_many = SiteAdapter.refresh_many
 
         def fetch_detail(self, raw):
@@ -335,7 +336,7 @@ def run() -> int:
     except KeyError as e:
         updated = str(e)[:40]
     ingest.get_adapter = real_adapter
-    check("the price refresh leaves feed sites out, before its limit (trap 1)", (adapters, updated), (["lcsc"], 1))
+    check("the price refresh leaves feed sites out, before its limit (trap 1)", ([k for k in adapters if k.startswith("feed")], updated), ([], 1))
     with session_scope() as s:
         for _ in range(6):
             s.add(CrawlRun(site_key="feed-aaa", mode="feed", ok=True, started_at=ago(9), finished_at=ago(9)))

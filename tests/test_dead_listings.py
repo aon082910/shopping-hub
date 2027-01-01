@@ -37,6 +37,7 @@ def check(label, got, want=True) -> None:
 
 
 class Shop:
+    can_refresh = True
     refresh_many = SiteAdapter.refresh_many
 
     def fetch_detail(self, raw):

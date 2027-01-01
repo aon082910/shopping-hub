@@ -813,6 +813,9 @@ def _crawl_turns(keys: list[str], keywords: list[str]) -> list[tuple[str, str]]:
 # next refresh: asking a bot check again only deepens the block, and a site that is down
 # takes a minute per offer to say so.
 REFRESH_GIVE_UP = 5
+# The same after this many pages without a price, when no page showed one: a sign-in page or
+# a new layout looks like that.
+NO_PRICE_GIVE_UP = 10
 # The same for a crawl, counted in searches that failed or found nothing.
 CRAWL_GIVE_UP = 3
 GONE_AFTER = dt.timedelta(hours=12)
@@ -828,40 +831,66 @@ def refresh_prices(
 
     Much cheaper than a full crawl and safe to run every few hours. Each site gets a
     share of ``limit``, and an offer that fails goes to the back of its site's queue, so
-    neither a site nor an offer that keeps failing holds up the rest. ``skipped`` counts
-    the offers that were not asked because their site refused or did not answer.
+    neither a site nor an offer that keeps failing holds up the rest. A site that is left
+    alone passes the rest of its share on. ``skipped`` counts the offers that were not
+    asked because their site refused or did not answer.
     """
     cfg = load_crawl_config()
     cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=older_than_hours)
     stats = IngestStats()
 
-    for site_key, rows in _refresh_targets(cfg, site_keys, cutoff, limit).items():
-        try:
-            _refresh_site(site_key, rows, cfg, stats)
-        except Exception as e:
-            log.error("[%s] price refresh stopped: %s", site_key, _reason(e))
+    keys = _refresh_sites(cfg, site_keys)
+    while keys and limit > 0:
+        before, stopped = stats.seen, set()
+        for site_key, rows in _refresh_targets(keys, cutoff, limit).items():
+            try:
+                if _refresh_site(site_key, rows, cfg, stats):
+                    stopped.add(site_key)
+            except Exception as e:
+                stopped.add(site_key)
+                log.error("[%s] price refresh stopped: %s", site_key, _reason(e))
+        if not stopped:
+            break
+        keys = [k for k in keys if k not in stopped]
+        limit -= stats.seen - before
 
     return stats
 
 
-def _refresh_targets(
-    cfg: CrawlConfig, site_keys: Sequence[str] | None, cutoff: dt.datetime, limit: int
-) -> dict[str, list[tuple[int, str, str, str]]]:
-    """{site: [(offer id, url, product id, currency)]}, longest waiting first, ``limit`` in all."""
-    # A site from a feed has no adapter to ask. A disabled site is asked only when it is
-    # named, as with a crawl. Both are left out here and not after the limit, or their
-    # offers would take the places of the others.
+def _refresh_sites(cfg: CrawlConfig, site_keys: Sequence[str] | None) -> list[str]:
+    """The sites to ask. A site from a feed has no adapter. A disabled site is asked only when
+    it is named, as with a crawl. They are left out here and not after the limit, or their
+    offers would take the places of the others."""
     if site_keys:
         keys = [k for k in site_keys if k in ADAPTERS]
     else:
         keys = [k for k in ADAPTERS if cfg.site(k)["enabled"]]
+    able, search_only = [], []
+    for key in dict.fromkeys(keys):
+        try:
+            adapter = get_adapter(key, cfg)
+            try:
+                (able if adapter.can_refresh else search_only).append(key)
+            finally:
+                adapter.close()
+        except Exception as e:  # one broken site may not stop the others
+            log.error("[%s] price refresh stopped: %s", key, _reason(e))
+    if search_only:
+        log.info("price refresh leaves out %s: only a search shows their prices", ", ".join(search_only))
+    return able
+
+
+def _refresh_targets(
+    keys: Sequence[str], cutoff: dt.datetime, limit: int
+) -> dict[str, list[tuple[int, str, str, str]]]:
+    """{site: [(offer id, url, product id, currency)]}, longest waiting first, ``limit`` in all."""
     waiting_since = case(
         (Offer.refresh_tried_at > Offer.last_seen, Offer.refresh_tried_at),
         else_=Offer.last_seen,
     )
     queues: dict[str, list[tuple[int, str, str, str]]] = {}
     with session_scope() as session:
-        for key in dict.fromkeys(keys):
+        for key in keys:
             rows = session.execute(
                 select(Offer.id, Offer.url, Offer.site_product_id, Offer.currency)
                 .join(Site, Site.id == Offer.site_id)
@@ -887,10 +916,11 @@ def _refresh_targets(
 
 def _refresh_site(
     site_key: str, rows: list[tuple[int, str, str, str]], cfg: CrawlConfig, stats: IngestStats
-) -> None:
+) -> bool:
+    """Ask one site. Returns whether it was left alone before all its offers were asked."""
     ids = {pid: offer_id for offer_id, _, pid, _ in rows}
     reasons: Counter[str] = Counter()
-    updated = asked = in_a_row = retired = 0
+    updated = asked = in_a_row = retired = no_price = 0
     gone: list[int] = []
     adapter = get_adapter(site_key, cfg)
     try:
@@ -909,6 +939,7 @@ def _refresh_site(
                         if isinstance(raw, Exception):
                             raise raw
                         if not _has_price(raw):
+                            no_price += 1
                             raise ValueError("no price in the result")
                         _keep_known(raw, session.get(Offer, offer_id))
                         ingest_offer(ctx, raw, fetch_images=False)
@@ -927,7 +958,7 @@ def _refresh_site(
                         if e is raw and getattr(e, "status", None) in (404, 410):
                             gone.append(offer_id)
                         in_a_row = in_a_row + 1 if e is raw and _site_trouble(e) else 0
-                        if in_a_row >= REFRESH_GIVE_UP:
+                        if in_a_row >= REFRESH_GIVE_UP or (no_price >= NO_PRICE_GIVE_UP and not updated):
                             break
                 # Without a single good answer it is the shop that changed its addresses.
                 if updated:
@@ -949,6 +980,7 @@ def _refresh_site(
             site_key, updated, failed, not_asked, f" ({why})" if why else "",
             f", {retired} taken out because their page is gone" if retired else "",
         )
+    return not_asked > 0
 
 
 def _retire_gone(session: Session, offer_ids: list[int]) -> int:

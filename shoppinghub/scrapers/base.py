@@ -293,6 +293,12 @@ class SiteAdapter(ABC):
         """Enrich an offer from its product page. Default: no-op."""
         return offer
 
+    @property
+    def can_refresh(self) -> bool:
+        """Whether a known listing can be asked for its price again, without a search."""
+        cls = type(self)
+        return cls.fetch_detail is not SiteAdapter.fetch_detail or cls.refresh_many is not SiteAdapter.refresh_many
+
     def refresh_many(
         self, offers: list[RawOffer]
     ) -> Iterator[tuple[RawOffer, RawOffer | Exception]]:
