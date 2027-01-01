@@ -46,6 +46,21 @@ def _retire_after_days() -> int:
         return 0
 
 
+def _check_watches() -> int:
+    """Check the price watches right after prices changed, and say how many fired.
+
+    Not on its own schedule: an alert that fires six hours late on a listing that has
+    since sold out is worthless.
+    """
+    from .pipeline.watch import check_watches
+
+    with session_scope() as session:
+        triggers = check_watches(session)
+    for t in triggers:
+        log.info("WATCH HIT: %s at $%.2f on %s", t.product.title_en[:60], t.price, t.site)
+    return len(triggers)
+
+
 def job_full_crawl() -> None:
     log.info("scheduled: full crawl starting")
     results = crawl_all()
@@ -57,23 +72,16 @@ def job_full_crawl() -> None:
     if not days:
         log.info("retiring is off (crawl.retire_after_days): old listings stay")
 
-    # Immediately, not on its own schedule: an alert that fires six hours late on a
-    # listing that has since sold out is worthless.
-    from .pipeline.watch import check_watches
-
-    with session_scope() as session:
-        triggers = check_watches(session)
-    for t in triggers:
-        log.info("WATCH HIT: %s at $%.2f on %s", t.product.title_en[:60], t.price, t.site)
-
+    fired = _check_watches()
     log.info("scheduled: full crawl done, %s stale listings retired, %s watches fired",
-             removed, len(triggers))
+             removed, fired)
 
 
 def job_refresh_prices() -> None:
     log.info("scheduled: price refresh starting")
     stats = refresh_prices(older_than_hours=6, limit=800)
     log.info("scheduled: price refresh done, %s", stats)
+    log.info("scheduled: %s watches fired after the price refresh", _check_watches())
 
 
 def job_spider_feed() -> None:
