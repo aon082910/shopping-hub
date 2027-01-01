@@ -1121,7 +1121,7 @@ def cmd_match_explain(args) -> int:
 
 def cmd_rematch(args) -> int:
     """Re-run matching over offers that never joined a multi-site product."""
-    from .pipeline.matching import MatchEngine, rebuild_product
+    from .pipeline.matching import MatchEngine, absorb_product, rebuild_product
     from .db.models import OfferSpec
 
     cfg = load_crawl_config()
@@ -1142,18 +1142,21 @@ def cmd_rematch(args) -> int:
                 select(OfferSpec).where(OfferSpec.offer_id == offer.id)
             ).all()
             result = engine.match(offer, specs)
-            if result.matched and result.product.id != old_id:
+            # "review" means alike enough to ask a person, not to join. The import has asked already.
+            if result.matched and result.method != "review" and result.product.id != old_id:
                 offer.canonical_id = result.product.id
                 offer.match_score = result.score
                 offer.match_method = result.method
                 session.flush()
-                rebuild_product(session, result.product)
-                index_product(session, result.product)
                 old = session.get(CanonicalProduct, old_id) if old_id else None
                 if old is not None:
                     rebuild_product(session, old)
                     if old.offer_count == 0:
-                        session.delete(old)
+                        absorb_product(session, old, result.product)
+                rebuild_product(session, result.product)
+                index_product(session, result.product)
+                # One at a time: nothing else can write to the database until the commit.
+                session.commit()
                 merged += 1
         recount_categories(session)
     print(f"Merged {merged} listings into existing products.")
