@@ -14,6 +14,7 @@ and would quietly rot your catalog.
 from __future__ import annotations
 
 import logging
+import threading
 from contextlib import contextmanager
 from typing import Iterator, Optional
 
@@ -77,6 +78,37 @@ def sku_combinations(
     ]
 
 
+class _Driver:
+    """Playwright itself, which runs once per thread. Sessions in one thread share it.
+
+    Two are open at once when a shop falls back to its own browser while a forwarding agent
+    is asked through another profile. A second start would fail with "using Playwright Sync
+    API inside the asyncio loop", and so would every later one in that thread.
+    """
+
+    _here = threading.local()
+
+    def __init__(self, pw):
+        self.pw = pw
+        self.users = 0
+
+    @classmethod
+    def take(cls) -> "_Driver":
+        driver = getattr(cls._here, "driver", None)
+        if driver is None or driver.pw is None:
+            from playwright.sync_api import sync_playwright
+
+            driver = cls._here.driver = cls(sync_playwright().start())
+        driver.users += 1
+        return driver
+
+    def release(self) -> None:
+        self.users -= 1
+        if self.users == 0:
+            pw, self.pw = self.pw, None
+            pw.stop()
+
+
 class BrowserSession:
     """Thin wrapper over a persistent Playwright context."""
 
@@ -104,19 +136,25 @@ class BrowserSession:
         # SiteAdapter.login_locale/login_timezone override this per site.
         self.locale = locale
         self.timezone_id = timezone_id
-        self._pw = None
+        self._driver: Optional[_Driver] = None
         self._ctx = None
 
     def start(self):
         try:
-            from playwright.sync_api import sync_playwright
+            self._driver = _Driver.take()
         except ImportError as e:  # pragma: no cover
             raise BrowserUnavailable(
                 "playwright is not installed. Run:\n"
                 "  pip install playwright\n  playwright install chromium"
             ) from e
 
-        self._pw = sync_playwright().start()
+        try:
+            return self._launch()
+        except Exception:
+            self.close()
+            raise
+
+    def _launch(self) -> "BrowserSession":
         launch_kwargs: dict = {
             "user_data_dir": self.profile_dir,
             "headless": self.headless,
@@ -136,7 +174,7 @@ class BrowserSession:
             launch_kwargs["proxy"] = {"server": self.proxy}
 
         try:
-            self._ctx = self._pw.chromium.launch_persistent_context(**launch_kwargs)
+            self._ctx = self._driver.pw.chromium.launch_persistent_context(**launch_kwargs)
         except Exception as e:
             # The slim image ships the playwright package but no browser binary, so
             # the import above succeeds and only the launch fails. Left raw, that
@@ -165,13 +203,13 @@ class BrowserSession:
         return self
 
     def close(self) -> None:
-        for obj, meth in ((self._ctx, "close"), (self._pw, "stop")):
+        for obj, meth in ((self._ctx, "close"), (self._driver, "release")):
             if obj is not None:
                 try:
                     getattr(obj, meth)()
                 except Exception:
                     pass
-        self._ctx = self._pw = None
+        self._ctx = self._driver = None
 
     def __enter__(self) -> "BrowserSession":
         return self.start()

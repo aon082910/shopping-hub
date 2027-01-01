@@ -22,6 +22,9 @@ Approach -- cheap deterministic signals first, fuzzy ones only as tie-breakers:
      filler), on the *English* title so Chinese and English listings are comparable.
   5. **Spec agreement.** Overlapping normalized spec keys that share a value.
 
+One thing outranks all of them: two listings of one shop from the Spider-Hub feed with
+different shop numbers are two products (:func:`shop_number`).
+
 Signals 3-5 are combined into a weighted score. Above ``auto_merge_threshold`` the
 offer joins the product; between ``review_threshold`` and that it goes to a human
 review queue rather than guessing. Weights live in ``config.yaml``.
@@ -35,7 +38,7 @@ from dataclasses import dataclass, field
 from typing import Optional, Sequence
 
 from rapidfuzz import fuzz
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from ..config import CrawlConfig, load_crawl_config
@@ -46,6 +49,8 @@ from ..db.models import (
     MatchReview,
     Offer,
     OfferSpec,
+    Site,
+    Watch,
 )
 from ..util.text import (
     codes_conflict,
@@ -64,6 +69,9 @@ log = logging.getLogger(__name__)
 # How alike the titles of two listings of one seller must be to count as one product when
 # a picture is what they share.
 SAME_SELLER_TITLE = 0.8
+
+# How the key of a site begins that comes from Spider-Hub (FeedSource.site_key).
+FEED_SITES = "feed-"
 
 DEFAULT_WEIGHTS = {
     "gtin": 1.00,
@@ -100,6 +108,14 @@ class MatchExplanation:
     gtin_hit: bool
     gtin_conflict: bool
     mpn_hit: bool
+    other_number: bool = False  # The product has a listing of the same shop with another number.
+
+
+def shop_number(offer: Offer) -> Optional[str]:
+    """The number a shop gave this listing. Only asked for shops from the Spider-Hub feed, which
+    hands over one number per product; elsewhere a seller may list one product under many."""
+    number = (offer.raw_payload or {}).get("sku")
+    return None if not isinstance(number, str) or no_value(number) else number.strip()
 
 
 class MatchEngine:
@@ -130,6 +146,8 @@ class MatchEngine:
             hit = self.session.scalar(
                 select(CanonicalProduct).where(CanonicalProduct.gtin == offer.gtin)
             )
+            if hit and self._with_other_number(offer, [hit.id]):
+                hit = None
             if hit and hit.id in blocked:
                 # Contradictory: identical validated GTINs that a human split apart.
                 # Usually means one side's GTIN is wrong. Worth investigating, so
@@ -152,7 +170,7 @@ class MatchEngine:
             # Sellers give the N4 and the N4 Pro one part number.
             if hit and hit.id not in blocked and not variants_conflict(
                 offer.title_en or offer.title_raw, hit.title_en
-            ):
+            ) and not self._with_other_number(offer, [hit.id]):
                 return MatchResult(
                     hit, self.weights["mpn"], "brand_mpn",
                     {"mpn": offer.mpn, "brand": offer.brand},
@@ -160,6 +178,8 @@ class MatchEngine:
 
         # --- tier 2: fuzzy scoring over a candidate set -------------------
         candidates = [c for c in self._candidates(offer) if c.id not in blocked]
+        other = self._with_other_number(offer, [c.id for c in candidates])
+        candidates = [c for c in candidates if c.id not in other]
         if not candidates:
             return MatchResult(None, 0.0, "none")
 
@@ -199,7 +219,9 @@ class MatchEngine:
         paths, which is the question a human actually has looking at two listings
         side by side.
         """
-        blocked = target.id in self.blocked_canonical_ids(offer)
+        rejected = target.id in self.blocked_canonical_ids(offer)
+        other_number = bool(self._with_other_number(offer, [target.id]))
+        blocked = rejected or other_number
         was_candidate = target.id in {c.id for c in self._candidates(offer)}
 
         gtin_hit = bool(offer.gtin and target.gtin and offer.gtin == target.gtin)
@@ -212,14 +234,14 @@ class MatchEngine:
 
         if gtin_hit and not blocked:
             return MatchExplanation(
-                target, 1.0, "gtin", {"gtin": offer.gtin}, was_candidate, blocked,
-                gtin_hit, gtin_conflict, mpn_hit,
+                target, 1.0, "gtin", {"gtin": offer.gtin}, was_candidate, rejected,
+                gtin_hit, gtin_conflict, mpn_hit, other_number,
             )
         if mpn_hit and not blocked:
             return MatchExplanation(
                 target, self.weights["mpn"], "brand_mpn",
-                {"mpn": offer.mpn, "brand": offer.brand}, was_candidate, blocked,
-                gtin_hit, gtin_conflict, mpn_hit,
+                {"mpn": offer.mpn, "brand": offer.brand}, was_candidate, rejected,
+                gtin_hit, gtin_conflict, mpn_hit, other_number,
             )
 
         offer_phashes = self._offer_phashes(offer)
@@ -243,8 +265,8 @@ class MatchEngine:
             method = "below_threshold"
 
         return MatchExplanation(
-            target, score, method, signals, was_candidate, blocked,
-            gtin_hit, gtin_conflict, mpn_hit,
+            target, score, method, signals, was_candidate, rejected,
+            gtin_hit, gtin_conflict, mpn_hit, other_number,
         )
 
     def apply(self, offer: Offer, result: MatchResult) -> CanonicalProduct:
@@ -332,6 +354,24 @@ class MatchEngine:
                 )
             ).all()
         }
+
+    # ---------------------------------------------------------- shop's numbers
+
+    def _with_other_number(self, offer: Offer, product_ids: Sequence[int]) -> set[int]:
+        """Those of ``product_ids`` that hold another product of the same feed shop, by its number."""
+        number = shop_number(offer)
+        if number is None or not product_ids:
+            return set()
+        site = self.session.get(Site, offer.site_id)
+        if site is None or not site.key.startswith(FEED_SITES):
+            return set()
+        others = self.session.scalars(
+            select(Offer).where(
+                Offer.canonical_id.in_(product_ids), Offer.site_id == offer.site_id, Offer.is_active.is_(True)
+            )
+        )
+        return {o.canonical_id for o in others
+                if o is not offer and shop_number(o) not in (None, number)}
 
     # ------------------------------------------------------- candidate blocking
 
@@ -730,6 +770,44 @@ def detach_offer(session: Session, offer: Offer) -> Optional[CanonicalProduct]:
     return engine_product
 
 
+def absorb_product(session: Session, old: CanonicalProduct, into: CanonicalProduct) -> None:
+    """Delete a product whose listings have just joined another one. Everything else of it moves along.
+
+    A plain delete fails while a watch or a review question points to the product. Without those it
+    takes the pictures and the listings that left their shop with it. Rebuild ``into`` afterwards.
+    """
+    from ..db.search import drop_product
+
+    session.flush()
+    for table in (Offer, Image, MatchReview):
+        session.execute(update(table).where(table.canonical_id == old.id).values(canonical_id=into.id))
+
+    labels = set(session.scalars(select(Watch.label).where(Watch.canonical_id == into.id)))
+    for watch in session.scalars(select(Watch).where(Watch.canonical_id == old.id)).all():
+        label, n = watch.label, 2
+        while label in labels:  # A product has each label once.
+            label, n = f"{watch.label[:110]} ({n})".strip(), n + 1
+        labels.add(label)
+        watch.canonical_id, watch.label = into.id, label
+
+    # Is this listing that product? It is there now. And nobody has to answer the same question twice.
+    asked = set()
+    for review, home in session.execute(
+        select(MatchReview, Offer.canonical_id).join(Offer, Offer.id == MatchReview.offer_id)
+        .where(MatchReview.canonical_id == into.id, MatchReview.status == "pending").order_by(MatchReview.id)
+    ).all():
+        if home == into.id or review.offer_id in asked:
+            session.delete(review)
+        asked.add(review.offer_id)
+
+    session.flush()
+    session.expire(old)
+    session.expire(into)
+    drop_product(session, old.id)
+    session.delete(old)
+    session.flush()
+
+
 def split_placeholder_matches(session: Session, config: CrawlConfig | None = None) -> dict[str, int]:
     """Undo merges that rested on a shop's stand-in picture, then match those offers again.
 
@@ -782,8 +860,9 @@ def split_placeholder_matches(session: Session, config: CrawlConfig | None = Non
 def split_close_models(
     session: Session, config: CrawlConfig | None = None, *, commit: bool = False
 ) -> dict[str, int]:
-    """Undo merges that the matcher would not make today: a K2 on the page of the K2 Pro, and
-    listings that share nothing but a part number such as "Does not apply".
+    """Undo merges that the matcher would not make today: a K2 on the page of the K2 Pro,
+    listings that share nothing but a part number such as "Does not apply", and products of one
+    feed shop that have different shop numbers.
 
     With ``commit`` every step is saved at once: hundreds of listings take minutes, and nothing
     else can write to the database during one long transaction.
@@ -813,12 +892,47 @@ def split_close_models(
              if variants_conflict(o.title_en or o.title_raw, first.get(o.canonical_id, title))
              or (o.match_method == "brand_mpn" and not names_a_product(o.brand, o.mpn))
              or other_thing_of_seller(o)]
+    _withdraw_questions(session)
+    known = {o.id for o in loose}
+    loose += [o for o in _other_numbers(session) if o.id not in known]
     # Taken off by a run that was interrupted: no product, but still the method that gave them one.
     loose += session.scalars(select(Offer).where(
         Offer.is_active.is_(True), Offer.canonical_id.is_(None), Offer.match_method.is_not(None))).all()
     products = len({o.canonical_id for o in loose if o.canonical_id})
     return {"offers": len(loose), "products": products,
             "split": _match_again(session, loose, config, commit=commit)}
+
+
+def _withdraw_questions(session: Session) -> None:
+    """Nobody has to say whether two numbers of one feed shop are one product."""
+    engine = MatchEngine(session)
+    for review, offer in session.execute(
+        select(MatchReview, Offer).join(Offer, Offer.id == MatchReview.offer_id).join(Site, Site.id == Offer.site_id)
+        .where(MatchReview.status == "pending", Site.key.startswith(FEED_SITES))
+    ).all():
+        if engine._with_other_number(offer, [review.canonical_id]):
+            session.delete(review)
+    session.flush()
+
+
+def _other_numbers(session: Session) -> list[Offer]:
+    """Listings of feed shops on a product that holds another number of the same shop. What a
+    person joined stays, and of the rest the listing that came first."""
+    groups: dict[tuple[int, int], list[Offer]] = {}
+    for o in session.scalars(
+        select(Offer).join(Site, Site.id == Offer.site_id)
+        .join(CanonicalProduct, CanonicalProduct.id == Offer.canonical_id)
+        .where(Site.key.startswith(FEED_SITES), Offer.is_active.is_(True), CanonicalProduct.offer_count > 1)
+        .order_by(Offer.id)
+    ):
+        if shop_number(o) is not None:
+            groups.setdefault((o.canonical_id, o.site_id), []).append(o)
+    leaving = []
+    for offers in groups.values():
+        automatic = [o for o in offers if o.match_method in ("weighted", "brand_mpn", "gtin")]
+        stay = {shop_number(o) for o in offers if o not in automatic} or {shop_number(offers[0])}
+        leaving += [o for o in automatic if shop_number(o) not in stay]
+    return leaving
 
 
 def _match_again(

@@ -291,6 +291,8 @@ class Offer(Base, TimestampMixin):
     # When the price refresh last asked for this offer, also when that failed. Apart from
     # last_seen, which must not move for a listing that nobody has seen.
     refresh_tried_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
+    # When the weekly rematch last looked at this offer. Those that waited longest go first.
+    rematch_tried_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
     # When a price refresh first got "404 not found" or "410 gone" for its page. Cleared when it is found again.
     gone_since: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
     detail_fetched_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
@@ -634,6 +636,8 @@ class Watch(Base, TimestampMixin):
     # not every site the product already had when the watch was created.
     known_site_ids: Mapped[list] = mapped_column(JSON, default=list)
     notify_url: Mapped[Optional[str]] = mapped_column(String(1024))
+    # Alerts the webhook has not accepted yet: {reason: {"since": time, "body": message}}.
+    pending_alerts: Mapped[Optional[dict]] = mapped_column(JSON)
 
     # Price when the watch was created, so "cheapest ever seen" is meaningful.
     baseline_usd: Mapped[Optional[float]] = mapped_column(Float)

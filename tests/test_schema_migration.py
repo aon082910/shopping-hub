@@ -64,6 +64,7 @@ def main() -> None:
         cols = {row[1] for row in con.execute("PRAGMA table_info(watches)")}
         check("on_new_site column added", "on_new_site" in cols)
         check("known_site_ids column added", "known_site_ids" in cols)
+        check("pending_alerts column added", "pending_alerts" in cols)
 
         row = con.execute(
             "SELECT canonical_id, label, target_usd, on_new_site, known_site_ids "
@@ -89,6 +90,7 @@ def main() -> None:
         w = s.scalar(select(Watch).where(Watch.id == 1))
         check("ORM reads the backfilled default", w.on_new_site, False)
         check("ORM reads the backfilled JSON default", w.known_site_ids, [])
+        check("no alert waits after the upgrade", not w.pending_alerts)
         w.on_new_site = True
         w.known_site_ids = [1, 2, 3]
 

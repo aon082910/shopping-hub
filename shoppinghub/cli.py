@@ -14,13 +14,14 @@ Common flows:
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import logging
 import os
 import sys
 from pathlib import Path
 from typing import Optional, Sequence
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from .config import get_settings, load_crawl_config
 from .db.models import CanonicalProduct, Image, MatchReview, Offer, Site
@@ -36,6 +37,8 @@ from .pipeline.ingest import (
     refresh_prices,
 )
 from .util.money import refresh_fx_rates
+
+log = logging.getLogger(__name__)
 
 
 TRUST_PROBE_URL = "https://api.frankfurter.app/latest?from=USD&to=CNY"
@@ -1058,6 +1061,8 @@ def cmd_match_explain(args) -> int:
 
         if exp.blocked_by_rejection:
             print("blocked: a human already rejected this pairing (see match_rejections)")
+        if exp.other_number:
+            print("blocked: the product has a listing of the same shop with another shop number")
         print(f"would ever be compared by the live matcher: "
               f"{'yes' if exp.was_candidate else 'no -- candidate search never finds this pair'}")
         print()
@@ -1111,51 +1116,82 @@ def cmd_match_explain(args) -> int:
             "weighted": "would AUTO-MERGE",
             "review": "would go to the REVIEW QUEUE",
             "below_threshold": "would NOT merge",
-            "blocked": "blocked by a prior human rejection",
+            "blocked": "blocked by " + ("another shop number" if exp.other_number else "a prior human rejection"),
         }.get(exp.method, exp.method)
         print(f"verdict: {verdict}")
     return 0
 
 
 def cmd_rematch(args) -> int:
-    """Re-run matching over offers that never joined a multi-site product."""
-    from .pipeline.matching import MatchEngine, rebuild_product
-    from .db.models import OfferSpec
+    """Re-run matching over offers that never joined a multi-site product.
 
-    cfg = load_crawl_config()
-    merged = 0
+    Those that waited longest go first, so that with ``--limit`` every one gets its turn.
+    """
+    from .pipeline.matching import MatchEngine
+
+    merged = failed = 0
     with session_scope() as session:
-        engine = MatchEngine(session, cfg)
-        singles = session.scalars(
-            select(Offer)
+        engine = MatchEngine(session, load_crawl_config())
+        waiting = session.scalars(
+            select(Offer.id)
             .join(CanonicalProduct, CanonicalProduct.id == Offer.canonical_id)
             .where(CanonicalProduct.offer_count <= 1, Offer.is_active.is_(True))
+            .order_by(Offer.rematch_tried_at.is_not(None), Offer.rematch_tried_at, Offer.id)
             .limit(args.limit)
         ).all()
 
-        print(f"Re-matching {len(singles)} unmatched listings...")
-        for offer in singles:
-            old_id = offer.canonical_id
-            specs = session.scalars(
-                select(OfferSpec).where(OfferSpec.offer_id == offer.id)
-            ).all()
-            result = engine.match(offer, specs)
-            if result.matched and result.product.id != old_id:
-                offer.canonical_id = result.product.id
-                offer.match_score = result.score
-                offer.match_method = result.method
-                session.flush()
-                rebuild_product(session, result.product)
-                index_product(session, result.product)
-                old = session.get(CanonicalProduct, old_id) if old_id else None
-                if old is not None:
-                    rebuild_product(session, old)
-                    if old.offer_count == 0:
-                        session.delete(old)
-                merged += 1
+        print(f"Re-matching {len(waiting)} unmatched listings...")
+        # In small steps: nothing else can write to the database between a change and its
+        # commit, and a run that is cut short goes on from here the next time.
+        for start in range(0, len(waiting), 100):
+            step = waiting[start:start + 100]
+            for offer_id in step:
+                try:
+                    merged += _rematch_offer(session, engine, offer_id)
+                    session.commit()
+                except Exception:
+                    session.rollback()
+                    failed += 1
+                    log.warning("rematch of listing %s failed", offer_id, exc_info=True)
+            session.execute(
+                update(Offer).where(Offer.id.in_(step))
+                .values(rematch_tried_at=dt.datetime.now(dt.timezone.utc), updated_at=Offer.updated_at)
+                .execution_options(synchronize_session=False)
+            )
+            session.commit()
         recount_categories(session)
-    print(f"Merged {merged} listings into existing products.")
+    print(f"Merged {merged} listings into existing products."
+          + (f" {failed} failed, see the log." if failed else ""))
     return 0
+
+
+def _rematch_offer(session, engine, offer_id: int) -> bool:
+    """Match one listing again, and say whether it joined another product."""
+    from .db.models import OfferSpec
+    from .pipeline.matching import absorb_product, rebuild_product
+
+    offer = session.get(Offer, offer_id)
+    if offer is None:
+        return False
+    old_id = offer.canonical_id
+    specs = session.scalars(select(OfferSpec).where(OfferSpec.offer_id == offer.id)).all()
+    result = engine.match(offer, specs)
+    # "review" means alike enough to ask a person, not to join. The import has asked already.
+    if not result.matched or result.method == "review" or result.product.id == old_id:
+        return False
+
+    offer.canonical_id = result.product.id
+    offer.match_score = result.score
+    offer.match_method = result.method
+    session.flush()
+    old = session.get(CanonicalProduct, old_id) if old_id else None
+    if old is not None:
+        rebuild_product(session, old)
+        if old.offer_count == 0:
+            absorb_product(session, old, result.product)
+    rebuild_product(session, result.product)
+    index_product(session, result.product)
+    return True
 
 
 def cmd_split_placeholders(args) -> int:
@@ -1672,7 +1708,7 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("--dry-run", action="store_true", help="only count the listings")
     rp.set_defaults(func=cmd_recheck_prices)
 
-    sm = sub.add_parser("split-models", help="separate close models, and listings joined by a part number such as \"Does not apply\"")
+    sm = sub.add_parser("split-models", help="separate close models, listings joined by a part number such as \"Does not apply\", and products of a Spider-Hub shop with different numbers")
     sm.add_argument("--dry-run", action="store_true",
                     help="report what would change without saving")
     sm.set_defaults(func=cmd_split_models)

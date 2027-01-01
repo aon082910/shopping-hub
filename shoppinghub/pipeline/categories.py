@@ -173,13 +173,14 @@ class Categorizer:
         self, *, site_id: int, raw_path: str | None, title: str | None
     ) -> Optional[Category]:
         """Best category for a listing, using its breadcrumb then its title."""
-        raw_path = clean(raw_path or "")
+        raw_path = clean(raw_path or "")[:512]  # As long as it is saved.
         cache_key = (site_id, raw_path)
 
         if raw_path and cache_key in self._cache:
             cid = self._cache[cache_key]
             return self.session.get(Category, cid) if cid else None
 
+        mapped = None
         if raw_path:
             mapped = self.session.scalar(
                 select(SiteCategoryMap).where(
@@ -196,12 +197,17 @@ class Categorizer:
         haystack = normalize_title(f"{raw_path} {raw_path} {title or ''}")
         category, confidence = self._score(haystack)
 
-        if raw_path:
+        if mapped is not None:
+            # Seen before, and it fitted nowhere. This title may say more.
+            if category is not None:
+                mapped.category_id, mapped.confidence = category.id, confidence
+            self._cache[cache_key] = mapped.category_id
+        elif raw_path:
             self.session.add(
                 SiteCategoryMap(
                     site_id=site_id,
-                    raw_path=raw_path[:512],
-                    raw_path_en=raw_path[:512],
+                    raw_path=raw_path,
+                    raw_path_en=raw_path,
                     category_id=category.id if category else None,
                     confidence=confidence,
                     hits=1,
